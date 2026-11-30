@@ -1,4 +1,4 @@
-import { html, render, useState, useEffect, useCallback, useRef, AppCtx, api, Icon, Modal, TRADES, tradeLabel, getCity, setCity, PRICING, fmtCents } from '/lib.js';
+import { html, render, useState, useEffect, useCallback, useRef, AppCtx, api, Icon, Logo, Modal, TRADES, tradeLabel, getCity, setCity, PRICING, fmtCents } from '/lib.js';
 import { FeedView, DetailsDrawer } from '/views/feed.js';
 import { Studio } from '/views/studio.js';
 import { SavedView } from '/views/saved.js';
@@ -250,7 +250,7 @@ function App() {
   return html`<${AppCtx.Provider} value=${ctx}>
     <div class="app">
       <header class="topbar">
-        <a class="brand" href="/" title="Back to the PermitPulse home page" style="text-decoration:none"><span class="brand-mark"><${Icon} name="logo" size=${20} stroke=${2.2} /></span><span>PermitPulse <b>Ontario</b></span></a>
+        <a class="brand" href="/" title="Back to the PermitPulse home page" style="text-decoration:none"><span class="brand-mark"><${Logo} size=${22} /></span><span>PermitPulse <b>Ontario</b></span></a>
         <${CitySelector} meta=${meta} onPickSoon=${setWaitlist} onPickAddon=${setAddonCity}
           onPickCity=${(slug) => { if (slug !== meta.city.slug) { setStudio(null); setDetails(null); setCitySlug(slug); } }} />
         <div class="grow"></div>

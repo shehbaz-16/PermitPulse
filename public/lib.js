@@ -118,9 +118,7 @@ const ICONS = {
   zap: '<path d="M13 2 3 14h9l-1 8 10-12h-9z"/>',
   home: '<path d="M3 11 12 4l9 7"/><path d="M5 10v10h14V10"/><path d="M10 20v-6h4v6"/>',
   shield: '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/>',
-  pulse: '<path d="M3 12h4l3-8 4 16 3-8h4"/>',
-  logo: '<path d="M3 11 12 4l9 7"/><path d="M5 9.5V20h14V9.5"/><path d="m9 14 2.2 2.2L15.5 12"/>',
-  database: '<ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5"/><path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/>',
+  pulse: '<path d="M3 12h4l3-8 4 16 3-8h4"/>',  database: '<ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5"/><path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/>',
   layers: '<path d="m12 2 10 5-10 5L2 7z"/><path d="m2 12 10 5 10-5"/><path d="m2 17 10 5 10-5"/>',
   info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>',
   search: '<circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/>',
@@ -131,6 +129,13 @@ const ICONS = {
   heart: '<path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8L12 21l8.8-8.6a5.5 5.5 0 0 0 0-7.8z"/>',
   comment: '<path d="M21 12a8 8 0 0 1-11.6 7.1L3 21l1.9-5.4A8 8 0 1 1 21 12z"/>',
 };
+// Brand mark: map pin with a house cut out (evenodd, so the background shows through) and an amber "new" dot.
+export function Logo({ size = 20 }) {
+  return html`<svg class="logo" width=${size} height=${size} viewBox="0 0 24 24" aria-hidden="true">
+    <path fill="currentColor" fill-rule="evenodd" d="M11 22s-7-6.2-7-11.8a7 7 0 0 1 14 0C18 15.8 11 22 11 22zM11 5.6 6.9 8.9v5.2h2.9v-2.7h2.4v2.7h2.9V8.9z"/>
+    <circle cx="19.6" cy="4.4" r="2.6" fill="#F2A541"/></svg>`;
+}
+
 export function Icon({ name, size = 18, class: cls = '', stroke = 2 }) {
   return html`<svg class=${`icon ${cls}`} width=${size} height=${size} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width=${stroke}
     stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" dangerouslySetInnerHTML=${{ __html: ICONS[name] || '' }}></svg>`;
