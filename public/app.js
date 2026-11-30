@@ -6,16 +6,16 @@ import { CampaignsView } from '/views/campaigns.js';
 import { AlertsView } from '/views/alerts.js';
 import { PlansView } from '/views/plans.js';
 import { SyncView } from '/views/sync.js';
-import { RequestsView } from '/views/requests.js';
+import { ProfileView } from '/views/profile.js';
 
 const ROUTES = [
   { key: 'feed', label: 'Permit Feed', icon: 'feed' },
   { key: 'saved', label: 'Saved Leads', icon: 'star' },
   { key: 'campaigns', label: 'Sent Campaigns', icon: 'send' },
   { key: 'alerts', label: 'Daily Alerts', icon: 'bell' },
+  { key: 'profile', label: 'Business Profile', icon: 'edit' },
   { key: 'plans', label: 'Plans & Cities', icon: 'target' },
   { key: 'sync', label: 'Data & Sync', icon: 'database' },
-  { key: 'requests', label: 'Social Requests', icon: 'edit', team: true },
 ];
 const routeFromHash = () => {
   const k = (location.hash || '').replace(/^#\/?/, '').split('?')[0];
@@ -147,33 +147,6 @@ function TradeAddonModal({ trade, meta, onClose, onAdded }) {
   <//>`;
 }
 
-function ProfileModal({ contractor, onClose, onSaved }) {
-  const [name, setName] = useState(contractor.company_name);
-  const [trade, setTrade] = useState(contractor.trade);
-  const [fb, setFb] = useState(contractor.facebook_page || '');
-  const [ig, setIg] = useState(contractor.instagram_handle ? '@' + contractor.instagram_handle : '');
-  const [nd, setNd] = useState(contractor.nextdoor_name || '');
-  const [err, setErr] = useState('');
-  const save = async (e) => {
-    e.preventDefault();
-    try { onSaved(await api.put('/api/contractor', { company_name: name, trade, facebook_page: fb, instagram_handle: ig, nextdoor_name: nd })); onClose(); } catch (x) { setErr(x.message); }
-  };
-  return html`<${Modal} title="Contractor profile" onClose=${onClose}>
-    <form onSubmit=${save} class="form-stack">
-      <p class="muted">Pitching to a prospect? Swap in their company name, main service and social pages. Every mailer, ad preview and alert updates instantly.</p>
-      <label>Company name<input value=${name} onInput=${(e) => setName(e.target.value)} maxlength="80" required /></label>
-      <label>Main service<select value=${trade} onChange=${(e) => setTrade(e.target.value)}>${TRADES.map((t) => html`<option value=${t.key}>${t.label}</option>`)}</select></label>
-      <div class="sub-h">Social profiles <small>used for ad previews</small></div>
-      <label>Facebook Page<input value=${fb} onInput=${(e) => setFb(e.target.value)} placeholder="facebook.com/yourcompany" /></label>
-      <label>Instagram handle<input value=${ig} onInput=${(e) => setIg(e.target.value)} placeholder="@yourcompany" /></label>
-      <label>Nextdoor business page<input value=${nd} onInput=${(e) => setNd(e.target.value)} placeholder="Your company name on Nextdoor" maxlength="80" /></label>
-      <p class="demo-note">Proof of concept: these only drive the previews. Nothing is connected to Meta or Nextdoor, and nothing is posted.</p>
-      ${err && html`<div class="form-error">${err}</div>`}
-      <button class="btn btn-navy">Save profile</button>
-    </form>
-  <//>`;
-}
-
 function App() {
   const [meta, setMeta] = useState(null);
   const [error, setError] = useState('');
@@ -184,10 +157,9 @@ function App() {
   const [addonCity, setAddonCity] = useState(null);
   const [addonTrade, setAddonTrade] = useState(null);
   const [citySlug, setCitySlug] = useState(getCity());
-  const [profile, setProfile] = useState(false);
   const [toasts, setToasts] = useState([]);
   const [tick, setTick] = useState(0);
-  const [counts, setCounts] = useState({ saved: 0, campaigns: 0, requests: 0 });
+  const [counts, setCounts] = useState({ saved: 0, campaigns: 0 });
 
   const toast = useCallback((msg, kind = 'ok') => {
     const id = Math.random();
@@ -228,8 +200,8 @@ function App() {
 
   useEffect(() => {
     if (!meta) return;
-    Promise.all([api.get('/api/permits?bookmarked=1'), api.get('/api/campaigns'), api.get('/api/social-requests?status=new')])
-      .then(([a, b, c]) => setCounts({ saved: a.total, campaigns: b.total, requests: c.newCount })).catch(() => {});
+    Promise.all([api.get('/api/permits?bookmarked=1'), api.get('/api/campaigns')])
+      .then(([a, b]) => setCounts({ saved: a.total, campaigns: b.total })).catch(() => {});
   }, [meta, tick]);
 
   if (error) return html`<div class="boot"><h2>Could not reach the PermitPulse API</h2><p>${error}</p><p>Is the server running? Try <code>npm start</code>.</p></div>`;
@@ -239,13 +211,13 @@ function App() {
     meta, contractor: meta.contractor, city: meta.city, toast, bump, tick, goto,
     openStudio: (p) => { setDetails(null); setStudio(p); },
     openDetails: (p) => setDetails(p),
-    openProfile: () => setProfile(true),
+    openProfile: () => goto('profile'),
     openAddon: (c) => setAddonCity(c),
     openTradeAddon: (t) => setAddonTrade(t),
     reloadMeta: () => api.get('/api/meta').then((m) => { setMeta(m); bump(); }).catch(() => {}),
     switchCity: (slug) => { setStudio(null); setDetails(null); setCitySlug(slug); },
   };
-  const View = { feed: FeedView, saved: SavedView, campaigns: CampaignsView, alerts: AlertsView, plans: PlansView, sync: SyncView, requests: RequestsView }[route];
+  const View = { feed: FeedView, saved: SavedView, campaigns: CampaignsView, alerts: AlertsView, profile: ProfileView, plans: PlansView, sync: SyncView }[route];
 
   return html`<${AppCtx.Provider} value=${ctx}>
     <div class="app">
@@ -254,19 +226,18 @@ function App() {
         <${CitySelector} meta=${meta} onPickSoon=${setWaitlist} onPickAddon=${setAddonCity}
           onPickCity=${(slug) => { if (slug !== meta.city.slug) { setStudio(null); setDetails(null); setCitySlug(slug); } }} />
         <div class="grow"></div>
-        <button class="company-chip" onClick=${() => setProfile(true)} title="Edit the demo contractor profile">
-          <span class="avatar-sm">${(meta.contractor.company_name || '?').slice(0, 1)}</span>
+        <button class="company-chip" onClick=${() => goto('profile')} title="Edit your business profile">
+          ${meta.contractor.logo_url ? html`<img class="avatar-sm avatar-logo" src=${meta.contractor.logo_url} alt="" />` : html`<span class="avatar-sm">${(meta.contractor.company_name || '?').slice(0, 1)}</span>`}
           <span class="company-text"><b>${meta.contractor.company_name}</b><small>${tradeLabel(meta.contractor.trade)}</small></span>
           <${Icon} name="edit" size=${14} />
         </button>
       </header>
       <div class="shell">
         <nav class="sidebar" aria-label="Main">
-          ${ROUTES.map((r) => html`${r.team ? html`<div class="nav-group">PermitPulse team</div>` : null}<a key=${r.key} href=${`#/${r.key}`} class=${`nav-item ${route === r.key ? 'active' : ''}`} title=${r.label}>
+          ${ROUTES.map((r) => html`<a key=${r.key} href=${`#/${r.key}`} class=${`nav-item ${route === r.key ? 'active' : ''}`} title=${r.label}>
             <${Icon} name=${r.icon} size=${19} /><span class="nav-label">${r.label}</span>
             ${r.key === 'saved' && counts.saved ? html`<span class="nav-count">${counts.saved}</span>` : null}
             ${r.key === 'campaigns' && counts.campaigns ? html`<span class="nav-count">${counts.campaigns}</span>` : null}
-            ${r.key === 'requests' && counts.requests ? html`<span class="nav-count">${counts.requests}</span>` : null}
           </a>`)}
           <div class="sidebar-foot"><${Icon} name="shield" size=${15} /><span>No personal data. Public permit records only.</span></div>
         </nav>
@@ -277,7 +248,6 @@ function App() {
       ${waitlist && html`<${WaitlistModal} city=${waitlist} meta=${meta} contractor=${meta.contractor} toast=${toast} onClose=${() => setWaitlist(null)} />`}
       ${addonCity && html`<${AddonCityModal} city=${addonCity} meta=${meta} contractor=${meta.contractor} onClose=${() => setAddonCity(null)} />`}
       ${addonTrade && html`<${TradeAddonModal} trade=${addonTrade} meta=${meta} onClose=${() => setAddonTrade(null)} onAdded=${() => ctx.reloadMeta()} />`}
-      ${profile && html`<${ProfileModal} contractor=${meta.contractor} onClose=${() => setProfile(false)} onSaved=${(c) => { setMeta({ ...meta, contractor: c }); toast('Demo profile updated'); }} />`}
       <div class="toasts" aria-live="polite">${toasts.map((t) => html`<div key=${t.id} class=${`toast toast-${t.kind}`}>${t.msg}</div>`)}</div>
     </div>
   <//>`;

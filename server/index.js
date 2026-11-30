@@ -1,5 +1,6 @@
 import './env.js';
 import express from 'express';
+import crypto from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { getDb, migrate } from './db.js';
@@ -8,7 +9,7 @@ import { runSync, borrowRelatedValues } from './sync.js';
 import { buildAlert } from './lib/alerts.js';
 import { extractFacts, llmEnrich, aiEnabled } from './lib/enrich.js';
 import { geoEnabled, geocode, nearestIntersection } from './lib/geo.js';
-import { TRADES, CODES, LEAD_STATUSES, whyLead, priceCampaign, PRICING, tradeLabel, adHook, socialTargeting, SOCIAL_REQUEST_STATUSES, SOCIAL_ACCOUNT_STATUSES,
+import { TRADES, CODES, LEAD_STATUSES, whyLead, priceCampaign, PRICING, tradeLabel, POSTCARD_STYLES,
   DOORKNOCK_BLOCKED_TRADES, DOORKNOCK_CAUTION_TRADES, SECOND_UNIT_PATTERN, ODDS, hireOdds, PRE_ISSUE_STATUSES, PERMIT_STATUSES } from './lib/mapping.js';
 import { notifyTeam, sendEmail, alertEmailHtml, emailConfigured } from './lib/notify.js';
 import { billingEnabled, billingMode, createCheckoutSession, getCheckoutSession, verifyWebhookSignature } from './lib/stripe.js';
@@ -22,7 +23,7 @@ app.set('trust proxy', true); // behind Render/other hosts' HTTPS proxy, so Stri
 const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 const bad = (res, msg, code = 400) => res.status(code).json({ error: msg });
 
-// Team-only endpoints (social request queue, data sync, demo-data switch). When TEAM_PASSWORD is set the browser asks
+// Team-only endpoints (data sync, demo-data switch). When TEAM_PASSWORD is set the browser asks
 // for it (any username). Without it they stay open, which is fine locally but not on a public URL.
 function teamOnly(req, res, next) {
   const password = process.env.TEAM_PASSWORD;
@@ -32,7 +33,7 @@ function teamOnly(req, res, next) {
   if (given && given === password) return next();
   res.set('WWW-Authenticate', 'Basic realm="PermitPulse team"').status(401).json({ error: 'Team password required' });
 }
-app.use(['/api/social-requests', '/api/sync'], (req, res, next) => (req.path.startsWith('/status') && req.method === 'GET' ? next() : teamOnly(req, res, next)));
+app.use('/api/sync', (req, res, next) => (req.path.startsWith('/status') && req.method === 'GET' ? next() : teamOnly(req, res, next)));
 app.put('/api/settings', teamOnly);
 
 // Stripe webhook needs the raw body for signature verification, so it is registered before express.json().
@@ -48,6 +49,7 @@ app.post('/api/billing/webhook', express.raw({ type: 'application/json', limit: 
   res.json({ received: true });
 }));
 
+app.put('/api/contractor', express.json({ limit: '2mb' })); // logo + project photo arrive as data: URLs
 app.use(express.json({ limit: '256kb' }));
 
 /** Marks a campaign paid or activates a plan once Stripe confirms the Checkout Session. Idempotent. */
@@ -80,17 +82,6 @@ async function applyPaidSession(session) {
 
 const appUrl = (req) => (process.env.APP_URL || `${req.protocol}://${req.get('host')}`).replace(/\/$/, '');
 const cents = (n) => Math.round(n);
-
-/** Setup-fee waiver: Pro includes N social campaigns per calendar month (Toronto time). */
-async function socialIncludedRemaining(c) {
-  const included = PRICING.socialIncludedPerMonth[c.plan] || 0;
-  if (!included || c.plan_status !== 'active') return 0;
-  const db = await getDb();
-  const used = (await db.query(
-    `SELECT count(*)::int AS n FROM social_requests WHERE contractor_id=$1 AND kind='social' AND management_cents=0 AND status <> 'cancelled'
-       AND date_trunc('month', created_at AT TIME ZONE 'America/Toronto') = date_trunc('month', now() AT TIME ZONE 'America/Toronto')`, [c.id])).rows[0].n;
-  return Math.max(0, included - used);
-}
 
 // ---------- helpers ------------------------------------------------------------------------------------------
 async function cityOf(req) {
@@ -231,8 +222,8 @@ app.get('/api/meta', wrap(async (req, res) => {
     showDemo: demoOn, aiEnabled: aiEnabled(),
     billing: { enabled: billingEnabled(), mode: billingEnabled() ? billingMode() : null },
     tradeAccess: tradeAccess(await contractor()),
-    socialIncludedRemaining: await socialIncludedRemaining(await contractor()), pricing: PRICING, demoKpis: kpi || { permitsThisWeek: 42, projectValue: 4800000 },
-    contractor: await contractor(), database: db.kind,
+    pricing: PRICING, postcardStyles: POSTCARD_STYLES, demoKpis: kpi || { permitsThisWeek: 42, projectValue: 4800000 },
+    contractor: publicContractor(await contractor()), database: db.kind,
   });
 }));
 
@@ -382,7 +373,37 @@ app.put('/api/settings', wrap(async (req, res) => {
 }));
 
 // ---------- contractor profile -------------------------------------------------------------------------------
-app.get('/api/contractor', wrap(async (_req, res) => res.json(await contractor())));
+/** Contractor as sent to the browser: images are served by URL instead of inlined into every response. */
+function publicContractor(c) {
+  if (!c) return c;
+  const { logo_data, photo_data, ...rest } = c;
+  const v = c.images_updated_at ? new Date(c.images_updated_at).getTime() : 0;
+  return { ...rest, logo_url: logo_data ? `/brand/${c.id}/logo?v=${v}` : null, photo_url: photo_data ? `/brand/${c.id}/photo?v=${v}` : null,
+    contact_path: c.slug ? `/c/${c.slug}` : null };
+}
+app.get('/api/contractor', wrap(async (_req, res) => res.json(publicContractor(await contractor()))));
+const cleanUrl = (v) => {
+  const t = String(v || '').trim();
+  if (!t) return null;
+  try { const u = new URL(/^https?:\/\//i.test(t) ? t : `https://${t}`); return /^https?:$/.test(u.protocol) && u.hostname.includes('.') && t.length <= 300 ? u.href : undefined; } catch { return undefined; }
+};
+const cleanPhone = (v) => { const t = String(v || '').trim(); if (!t) return null; return /^[+()\d\s.\-]{7,20}$/.test(t) && t.replace(/\D/g, '').length >= 10 ? t : undefined; };
+const cleanEmail = (v) => { const t = String(v || '').trim(); if (!t) return null; return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(t) && t.length <= 120 ? t : undefined; };
+const cleanTiktok = (v) => {
+  const t = String(v || '').trim().replace(/^https?:\/\/(www\.)?tiktok\.com\/@?/i, '').replace(/[/?#].*$/, '').replace(/^@/, '');
+  return t === '' ? null : /^[A-Za-z0-9._]{2,24}$/.test(t) ? t : undefined;
+};
+// png / jpeg / webp only (no SVG: it can carry scripts and is served from our domain).
+const cleanImage = (v, max) => { if (!v) return null; const t = String(v); return /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(t) && t.length <= max ? t : undefined; };
+const slugify = (s) => String(s).toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 48) || 'contractor';
+
+app.get('/brand/:id(\\d+)/:kind(logo|photo)', wrap(async (req, res) => {
+  const db = await getDb();
+  const row = (await db.query(`SELECT ${req.params.kind === 'logo' ? 'logo_data' : 'photo_data'} AS d FROM contractors WHERE id=$1`, [req.params.id])).rows[0];
+  const m = row?.d && /^data:(image\/(?:png|jpeg|webp));base64,(.+)$/.exec(row.d);
+  if (!m) return res.status(404).end();
+  res.set('Cache-Control', 'public, max-age=86400').type(m[1]).send(Buffer.from(m[2], 'base64'));
+}));
 const cleanIg = (v) => {
   const t = String(v || '').trim().replace(/^https?:\/\/(www\.)?instagram\.com\//i, '').replace(/[/?#].*$/, '').replace(/^@/, '');
   return t === '' ? null : /^[A-Za-z0-9._]{1,30}$/.test(t) ? t : undefined;
@@ -400,13 +421,37 @@ app.put('/api/contractor', wrap(async (req, res) => {
   const b = req.body || {};
   const sets = [], vals = [c.id];
   const set = (col, v) => { vals.push(v); sets.push(`${col}=$${vals.length}`); };
-  if (b.company_name !== undefined) { if (!String(b.company_name).trim() || String(b.company_name).length > 80) return bad(res, 'Company name must be 1-80 characters'); set('company_name', String(b.company_name).trim()); }
+  if (b.company_name !== undefined) {
+    const name = String(b.company_name).trim();
+    if (!name || name.length > 80) return bad(res, 'Company name must be 1-80 characters');
+    set('company_name', name);
+    let slug = slugify(name);
+    if ((await db.query('SELECT 1 FROM contractors WHERE slug=$1 AND id<>$2', [slug, c.id])).rows.length) slug = `${slug}-${c.id}`;
+    set('slug', slug);
+  }
   if (b.trade !== undefined) { if (!TRADES.some((t) => t.key === b.trade)) return bad(res, 'Invalid service'); set('trade', b.trade); }
-  if (b.instagram_handle !== undefined) { const v = cleanIg(b.instagram_handle); if (v === undefined) return bad(res, 'Instagram handle: letters, numbers, dots and underscores only (max 30)'); set('instagram_handle', v); }
-  if (b.facebook_page !== undefined) { const v = cleanFb(b.facebook_page); if (v === undefined) return bad(res, 'Facebook: paste your Page link (facebook.com/yourpage) or page name'); set('facebook_page', v); }
-  if (b.nextdoor_name !== undefined) { const v = String(b.nextdoor_name || '').trim().slice(0, 80); set('nextdoor_name', v || null); }
-  if (!sets.length) return res.json(c);
-  res.json((await db.query(`UPDATE contractors SET ${sets.join(', ')} WHERE id=$1 RETURNING *`, vals)).rows[0]);
+  const field = (key, clean, msg) => {
+    if (b[key] === undefined) return true;
+    const v = clean(b[key]);
+    if (v === undefined) { bad(res, msg); return false; }
+    set(key, v); return true;
+  };
+  if (!field('instagram_handle', cleanIg, 'Instagram handle: letters, numbers, dots and underscores only (max 30)')) return;
+  if (!field('facebook_page', cleanFb, 'Facebook: paste your Page link (facebook.com/yourpage) or page name')) return;
+  if (!field('tiktok_handle', cleanTiktok, 'TikTok: your @handle or profile link')) return;
+  if (!field('website', cleanUrl, 'Website: paste a full link, e.g. mapleridgefence.ca')) return;
+  if (!field('google_url', cleanUrl, 'Google: paste the share link from your Google Business Profile')) return;
+  if (!field('phone', cleanPhone, 'Phone: a 10-digit number, e.g. (905) 555-0142')) return;
+  if (!field('email', cleanEmail, 'Enter a valid email')) return;
+  if (!field('brand_color', (v) => (!v ? null : /^#[0-9a-f]{6}$/i.test(String(v)) ? String(v).toUpperCase() : undefined), 'Brand colour must look like #1F3A5F')) return;
+  if (!field('postcard_style', (v) => (!v ? null : POSTCARD_STYLES.some((s) => s.key === v) ? v : undefined), 'Unknown postcard style')) return;
+  if (!field('tagline', (v) => String(v || '').trim().slice(0, 90) || null, '')) return;
+  if (!field('offer_text', (v) => String(v || '').trim().slice(0, 60) || null, '')) return;
+  if (b.logo_data !== undefined || b.photo_data !== undefined) set('images_updated_at', new Date());
+  if (!field('logo_data', (v) => cleanImage(v, 400_000), 'Logo must be a PNG, JPG or WebP under about 300 KB')) return;
+  if (!field('photo_data', (v) => cleanImage(v, 1_200_000), 'Photo must be a PNG, JPG or WebP under about 900 KB')) return;
+  if (!sets.length) return res.json(publicContractor(c));
+  res.json(publicContractor((await db.query(`UPDATE contractors SET ${sets.join(', ')} WHERE id=$1 RETURNING *`, vals)).rows[0]));
 }));
 
 // ---------- campaigns (simulated dispatch) -------------------------------------------------------------------
@@ -416,9 +461,8 @@ app.get('/api/campaigns', wrap(async (req, res) => {
   if (!city) return bad(res, 'Unknown city', 404);
   const rows = (await db.query(
     `SELECT c.*, p.permit_number, p.address, p.neighbourhood, p.permit_code, p.scope,
-       r.id AS social_request_id, r.status AS social_request_status, r.duration_days AS social_duration_days, r.management_cents AS social_management_cents
+       (SELECT count(*)::int FROM qr_scans s WHERE s.campaign_id = c.id) AS scans
      FROM campaigns c JOIN permits p ON p.id = c.permit_id
-     LEFT JOIN social_requests r ON r.campaign_id = c.id
      WHERE c.municipality_id=$1 ORDER BY c.created_at DESC, c.id DESC`, [city.id])).rows;
   res.json({ total: rows.length, items: rows });
 }));
@@ -434,67 +478,22 @@ app.post('/api/campaigns', wrap(async (req, res) => {
   const homes = Number(b.neighbourHomes || 0);
   if (!PRICING.neighbourOptions.includes(homes)) return bad(res, 'Invalid neighbour count');
   if (!includeProperty && homes === 0) return bad(res, 'Select at least one home to mail');
-  const socialEnabled = Boolean(b.social?.enabled);
-  const budget = Number(b.social?.budgetCents || 0);
-  if (socialEnabled && (!Number.isInteger(budget) || budget < PRICING.socialBudgetMinCents || budget > PRICING.socialBudgetMaxCents)) {
-    return bad(res, `Ad budget must be between $${PRICING.socialBudgetMinCents / 100} and $${(PRICING.socialBudgetMaxCents / 100).toLocaleString('en-CA')}`);
-  }
-  const duration = Number(b.social?.durationDays || PRICING.socialDurations[0]);
-  if (socialEnabled && !PRICING.socialDurations.includes(duration)) return bad(res, 'Invalid campaign length');
-  const accountStatus = SOCIAL_ACCOUNT_STATUSES.some((s) => s.key === b.social?.accountStatus) ? b.social.accountStatus : 'unsure';
-  const socialNotes = String(b.social?.notes || '').trim().slice(0, 1000);
-  const PLATFORMS = ['facebook', 'instagram', 'nextdoor'];
-  const platforms = socialEnabled ? [...new Set((Array.isArray(b.social?.platforms) ? b.social.platforms : []).filter((x) => PLATFORMS.includes(x)))] : [];
-  if (socialEnabled && !platforms.length) return bad(res, 'Pick at least one social platform');
-  const postingAs = { facebook: c.facebook_page, instagram: c.instagram_handle && '@' + c.instagram_handle, nextdoor: c.nextdoor_name };
   const company = String(b.companyName || c.company_name).trim().slice(0, 80);
   const trade = TRADES.some((t) => t.key === b.trade) ? b.trade : c.trade;
-  const managementWaived = socialEnabled && (await socialIncludedRemaining(c)) > 0;
-  const price = priceCampaign({ includeProperty, neighbourHomes: homes, socialEnabled, socialBudgetCents: budget, managementWaived });
+  const price = priceCampaign({ includeProperty, neighbourHomes: homes });
+  const trackCode = crypto.randomBytes(5).toString('hex');
   const row = (await db.query(
     `INSERT INTO campaigns (municipality_id, contractor_id, permit_id, trade, company_name, format, include_property, neighbour_homes,
        mail_pieces, mail_cents, social_enabled, social_budget_cents, social_reach, subtotal_cents, tax_cents, total_cents,
-       coupon_code, mail_status, social_status, social_platforms, posting_as)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20::jsonb,$21::jsonb) RETURNING *`,
+       coupon_code, mail_status, track_code)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,false,0,0,$11,$12,$13,$14,$15,$16) RETURNING *`,
     [permit.municipality_id, c.id, permit.id, trade, company, b.format, includeProperty, homes, price.pieces, price.mail,
-      socialEnabled, price.social, price.reach, price.subtotal, price.tax, price.total,
-      String(b.couponCode || 'SAVE15').slice(0, 24), 'Mail Queued for Print', socialEnabled ? SOCIAL_REQUEST_STATUSES[0].contractor : null,
-      JSON.stringify(platforms), JSON.stringify(Object.fromEntries(platforms.map((p) => [p, postingAs[p] || null])))])).rows[0];
-
-  let request = null;
-  if (socialEnabled) {
-    const city = (await db.query('SELECT name FROM municipalities WHERE id=$1', [permit.municipality_id])).rows[0];
-    const area = permit.neighbourhood || city.name;
-    request = (await db.query(
-      `INSERT INTO social_requests (campaign_id, municipality_id, contractor_id, permit_id, platforms, ad_budget_cents, duration_days,
-         management_cents, target_area, ad_copy, notes, account_status)
-       VALUES ($1,$2,$3,$4,$5::jsonb,$6,$7,$8,$9,$10,$11,$12) RETURNING *`,
-      [row.id, permit.municipality_id, c.id, permit.id, JSON.stringify(platforms), budget, duration, price.management,
-        area, adHook(trade, permit.permit_code, city.name), socialNotes, accountStatus])).rows[0];
-    const notified = await notifyTeam({
-      subject: `New social campaign request #${request.id}: ${company} · ${city.name}`,
-      text: [
-        `${company} (${tradeLabel(trade)}) requested a managed social campaign.`,
-        `Permit: ${permit.address}, ${city.name} (${permit.permit_number}) · ${permit.scope}`,
-        `Platforms: ${platforms.join(', ')}`,
-        `Ad budget: $${(budget / 100).toFixed(2)} over ${duration} days (billed to the contractor's ad account)`,
-        `Targeting: ${platforms.map((p) => `${p}: ${socialTargeting(p, area, city.name).short}`).join('; ')}`,
-        `Voucher code: ${row.coupon_code}`,
-        `Ad accounts: ${SOCIAL_ACCOUNT_STATUSES.find((s) => s.key === accountStatus).label}`,
-        socialNotes ? `Notes: ${socialNotes}` : null,
-        '',
-        'Open PermitPulse → Social Requests to work on it.',
-      ].filter((l) => l !== null).join('\n'),
-    });
-    await db.query('UPDATE social_requests SET notified=$2 WHERE id=$1', [request.id, notified]);
-    request.notified = notified;
-  }
+      price.subtotal, price.tax, price.total, String(b.couponCode || 'SAVE15').slice(0, 24), 'Mail Queued for Print', trackCode])).rows[0];
   let checkoutUrl = null;
   if (billingEnabled()) {
     const item = (name, amount) => ({ quantity: 1, price_data: { currency: 'cad', unit_amount: cents(amount), product_data: { name } } });
     const lines = [
       price.mail > 0 && item(`Direct mail · ${price.pieces} ${b.format === 'postcard' ? 'postcards' : 'letters'} · ${permit.address}`, price.mail),
-      price.management > 0 && item('Done-for-you social campaign setup', price.management),
       price.tax > 0 && item('HST (13%)', price.tax),
     ].filter(Boolean);
     const session = await createCheckoutSession({
@@ -511,15 +510,13 @@ app.post('/api/campaigns', wrap(async (req, res) => {
     row.payment_status = 'unpaid'; row.stripe_session_id = session.id;
     checkoutUrl = session.url;
   }
-  res.status(201).json({ ...row, social_request: request, checkout_url: checkoutUrl, management_waived: managementWaived,
-    permit_number: permit.permit_number, address: permit.address, tradeLabel: tradeLabel(trade) });
+  res.status(201).json({ ...row, checkout_url: checkoutUrl, permit_number: permit.permit_number, address: permit.address, tradeLabel: tradeLabel(trade) });
 }));
 
 // ---------- billing (Stripe Checkout; demo mode when STRIPE_SECRET_KEY is not set) ---------------------------------
 app.get('/api/billing/status', wrap(async (_req, res) => {
   const c = await contractor();
-  res.json({ enabled: billingEnabled(), mode: billingEnabled() ? billingMode() : null, plan: c.plan, planStatus: c.plan_status,
-    socialIncludedRemaining: await socialIncludedRemaining(c) });
+  res.json({ enabled: billingEnabled(), mode: billingEnabled() ? billingMode() : null, plan: c.plan, planStatus: c.plan_status });
 }));
 
 app.post('/api/billing/plan-checkout', wrap(async (req, res) => {
@@ -554,7 +551,7 @@ app.put('/api/contractor/trades', wrap(async (req, res) => {
     return bad(res, `Your plan includes ${access.limit} service${access.limit === 1 ? '' : 's'}. Add another service for $${PRICING.extraTradeCents / 100}/month.`, 402);
   }
   const row = (await db.query('UPDATE contractors SET trades=$2::jsonb WHERE id=$1 RETURNING *', [c.id, JSON.stringify(trades)])).rows[0];
-  res.json({ contractor: row, tradeAccess: tradeAccess(row) });
+  res.json({ contractor: publicContractor(row), tradeAccess: tradeAccess(row) });
 }));
 
 app.post('/api/trades/addon', wrap(async (req, res) => {
@@ -623,7 +620,7 @@ app.get('/api/route-sheet', wrap(async (req, res) => {
 <button onclick="window.print()">Print route sheet</button>
 <h1>Door-knock route · ${esc(city.name)} · ${esc(tradeLabel(trade))}</h1>
 <div class="meta">${esc(c.company_name)} · ${rows.length} permit${rows.length === 1 ? '' : 's'} · ${esc(today)} · Knock the permit home, then the neighbours on either side.</div>
-${blocked ? `<div class="box warn"><b>Do not door-knock for this trade.</b> Ontario's Consumer Protection Act bans unsolicited door-to-door selling of furnaces, air conditioners, air cleaners and similar products. Use mail or social instead.</div>` : ''}
+${blocked ? `<div class="box warn"><b>Do not door-knock for this trade.</b> Ontario's Consumer Protection Act bans unsolicited door-to-door selling of furnaces, air conditioners, air cleaners and similar products. Use mail instead.</div>` : ''}
 <div class="box"><b>What to say:</b> "Hi, I'm with ${esc(c.company_name)}. We're helping homeowners on this street with ${esc(tradeLabel(trade).toLowerCase())} this season. Are you planning any work like that in the next few months? Here's a free-quote card with a 15% voucher."
 <br><small>Never mention that you saw their permit. Respect "No soliciting" signs, knock between 9 a.m. and 8 p.m., carry ID and your company card, check whether the city requires a canvassing licence, and leave if asked.${caution ? ` Do not offer ${esc(caution)} at the door.` : ''}</small></div>
 ${Object.entries(byStreet).map(([street, list]) => `<h2>${esc(street)} (${list.length})</h2>
@@ -635,41 +632,63 @@ ${rows.length ? '' : '<p>No permits match. Select permits in the feed first.</p>
 </body></html>`);
 }));
 
-// ---------- managed social requests (fulfilled by hand by the PermitPulse team) ---------------------------------
-// NOTE: no authentication in this demo. In production this team view must sit behind a staff login.
-app.get('/api/social-requests', wrap(async (req, res) => {
+// ---------- contractor contact page (where the postcard QR code lands) ------------------------------------------
+// Public. Shows the contractor's own links; no homeowner data is asked for or stored. ?t= is the mailing's track code.
+const tel = (p) => String(p || '').replace(/[^\d+]/g, '');
+app.get('/c/:slug', wrap(async (req, res) => {
   const db = await getDb();
-  const params = [];
-  let where = `WHERE r.kind = 'social'`;
-  if (SOCIAL_REQUEST_STATUSES.some((s) => s.key === req.query.status)) { params.push(req.query.status); where += ' AND r.status = $1'; }
-  const rows = (await db.query(
-    `SELECT r.*, m.name AS city_name, m.city_slug, p.address, p.permit_number, p.scope, p.permit_type, p.street_name, p.lat, p.lng,
-       c.company_name, c.trade, c.coupon_code, c.format, c.mail_pieces, c.posting_as, c.payment_status,
-       k.email AS contractor_email, k.phone AS contractor_phone, k.facebook_page, k.instagram_handle, k.nextdoor_name
-     FROM social_requests r
-     JOIN municipalities m ON m.id = r.municipality_id
-     JOIN permits p ON p.id = r.permit_id
-     JOIN campaigns c ON c.id = r.campaign_id
-     JOIN contractors k ON k.id = r.contractor_id
-     ${where} ORDER BY (r.status = 'new') DESC, r.created_at DESC`, params)).rows
-    .map((r) => ({ ...r, targeting: Object.fromEntries((r.platforms || []).map((p) => [p, socialTargeting(p, r.target_area, r.city_name).short])) }));
-  const newCount = (await db.query(`SELECT count(*)::int AS n FROM social_requests WHERE kind='social' AND status='new'`)).rows[0].n;
-  res.json({ total: rows.length, newCount, items: rows });
+  const k = (await db.query('SELECT * FROM contractors WHERE slug=$1', [String(req.params.slug).slice(0, 60)])).rows[0];
+  if (!k) return res.status(404).type('html').send('<!doctype html><meta charset="utf-8"><title>Not found</title><p style="font-family:system-ui;padding:24px">This contractor page does not exist.</p>');
+  const t = String(req.query.t || '').replace(/[^a-f0-9]/g, '').slice(0, 20);
+  if (t !== 'preview' && req.query.t !== 'preview') {
+    const camp = t ? (await db.query('SELECT id FROM campaigns WHERE track_code=$1 AND contractor_id=$2', [t, k.id])).rows[0] : null;
+    await db.query('INSERT INTO qr_scans (contractor_id, campaign_id) VALUES ($1,$2)', [k.id, camp?.id || null]);
+  }
+  const code = String(req.query.code || '').replace(/[^A-Za-z0-9]/g, '').slice(0, 16).toUpperCase();
+  const color = /^#[0-9a-f]{6}$/i.test(k.brand_color || '') ? k.brand_color : '#1F3A5F';
+  const pc = publicContractor(k);
+  const links = [
+    k.phone && ['Call', `tel:${tel(k.phone)}`, k.phone],
+    k.phone && ['Text', `sms:${tel(k.phone)}`, 'Send a text'],
+    k.email && ['Email', `mailto:${k.email}?subject=${encodeURIComponent(`Quote request${code ? ` (code ${code})` : ''}`)}`, k.email],
+    k.website && ['Website', k.website, k.website.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, '')],
+    k.google_url && ['Google reviews', k.google_url, 'See our reviews on Google'],
+    k.facebook_page && ['Facebook', k.facebook_page, k.facebook_page.replace(/^https?:\/\/(www\.)?/, '')],
+    k.instagram_handle && ['Instagram', `https://instagram.com/${k.instagram_handle}`, `@${k.instagram_handle}`],
+    k.tiktok_handle && ['TikTok', `https://www.tiktok.com/@${k.tiktok_handle}`, `@${k.tiktok_handle}`],
+  ].filter(Boolean);
+  res.type('html').send(`<!doctype html><html lang="en-CA"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex"><title>${esc(k.company_name)}</title>
+<style>
+body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:#F7F5F0;color:#1E2A3A}
+.top{background:${color};color:#fff;padding:28px 20px 56px;text-align:center}
+.logo{width:88px;height:88px;border-radius:18px;background:#fff;object-fit:contain;padding:8px;box-sizing:border-box;box-shadow:0 4px 14px rgba(0,0,0,.15)}
+.mono{display:inline-grid;place-items:center;width:88px;height:88px;border-radius:18px;background:#fff;color:${color};font-weight:800;font-size:34px}
+h1{margin:14px 0 4px;font-size:24px} .tag{margin:0;opacity:.9}
+.wrap{max-width:480px;margin:-36px auto 32px;padding:0 16px}
+.offer{background:#fff;border-radius:14px;padding:16px 18px;box-shadow:0 2px 10px rgba(0,0,0,.06);border-top:4px solid ${color}}
+.offer b{display:block;font-size:19px} .offer span{color:#5B6676;font-size:14px} .code{display:inline-block;margin-top:8px;font-weight:800;letter-spacing:.08em;border:2px dashed ${color};border-radius:8px;padding:4px 10px;color:${color}}
+.links{display:grid;gap:10px;margin-top:14px}
+.links a{display:flex;justify-content:space-between;align-items:center;gap:10px;background:#fff;border-radius:12px;padding:14px 16px;text-decoration:none;color:inherit;box-shadow:0 1px 4px rgba(0,0,0,.05);border:1px solid #E7E2D8}
+.links a b{font-size:15px} .links a span{color:#5B6676;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:60%}
+.links a.primary{background:${color};color:#fff;border-color:${color}} .links a.primary span{color:rgba(255,255,255,.85)}
+.note{font-size:12px;color:#8A93A0;text-align:center;margin-top:18px}
+</style></head><body>
+<div class="top">${pc.logo_url ? `<img class="logo" src="${pc.logo_url}" alt="">` : `<span class="mono">${esc(k.company_name.slice(0, 1))}</span>`}
+<h1>${esc(k.company_name)}</h1>${k.tagline ? `<p class="tag">${esc(k.tagline)}</p>` : ''}</div>
+<div class="wrap">
+<div class="offer"><b>${esc(k.offer_text || 'Free on-site quote')}</b><span>Thanks for scanning our postcard. Mention your code when you get in touch.</span>${code ? `<br><span class="code">${esc(code)}</span>` : ''}</div>
+<div class="links">${links.map(([label, href, sub], i) => `<a class="${i === 0 ? 'primary' : ''}" href="${esc(href)}"${/^https?:/.test(href) ? ' target="_blank" rel="noopener"' : ''}><b>${esc(label)}</b><span>${esc(sub)}</span></a>`).join('') || '<p>Contact details coming soon.</p>'}</div>
+<p class="note">${esc(k.company_name)} · Page by PermitPulse Ontario</p>
+</div></body></html>`);
 }));
 
-app.put('/api/social-requests/:id(\\d+)', wrap(async (req, res) => {
-  const db = await getDb();
-  const b = req.body || {};
-  const cur = (await db.query('SELECT * FROM social_requests WHERE id=$1', [req.params.id])).rows[0];
-  if (!cur) return bad(res, 'Request not found', 404);
-  const status = b.status === undefined ? cur.status : b.status;
-  const st = SOCIAL_REQUEST_STATUSES.find((s) => s.key === status);
-  if (!st) return bad(res, 'Invalid status');
-  const notes = b.manager_notes === undefined ? cur.manager_notes : String(b.manager_notes).slice(0, 4000);
-  const row = (await db.query(
-    `UPDATE social_requests SET status=$2, manager_notes=$3, updated_at=now() WHERE id=$1 RETURNING *`, [cur.id, status, notes])).rows[0];
-  await db.query('UPDATE campaigns SET social_status=$2 WHERE id=$1', [cur.campaign_id, st.contractor]);
-  res.json(row);
+// Old demo QR links (/offer/CODE) now land on the contractor's page.
+app.get('/offer/:code', wrap(async (req, res) => {
+  const c = await contractor();
+  const code = String(req.params.code).replace(/[^\w-]/g, '').slice(0, 24);
+  if (c?.slug) return res.redirect(`/c/${c.slug}?code=${encodeURIComponent(code)}`);
+  res.type('html').send(`<!doctype html><meta charset="utf-8"><p style="font-family:system-ui;padding:24px">Offer code: ${esc(code)}</p>`);
 }));
 
 // ---------- alerts (simulated delivery) ----------------------------------------------------------------------
@@ -879,16 +898,6 @@ app.post('/api/sync', wrap(async (req, res) => {
   const results = await runSync({ citySlug: city.city_slug, sourceKey: req.body?.source || null });
   res.json({ results });
 }));
-
-// ---------- public landing for the QR code on mailers --------------------------------------------------------
-app.get('/offer/:code', (req, res) => {
-  const code = String(req.params.code).replace(/[^\w-]/g, '').slice(0, 24).toUpperCase();
-  res.type('html').send(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Offer ${code}</title><body style="font-family:system-ui;background:#0F172A;color:#fff;display:grid;place-items:center;min-height:100vh;margin:0;text-align:center;padding:24px">
-<div><div style="font-size:14px;letter-spacing:.12em;color:#F59E0B;font-weight:700">PERMITPULSE ONTARIO · DEMO LANDING PAGE</div>
-<h1 style="font-size:40px;margin:12px 0">Your code: <span style="color:#10B981">${code}</span></h1>
-<p style="max-width:440px;opacity:.8;line-height:1.5">In production, scanning the mailer QR code lands the homeowner on the contractor's tracked quote page, so every postcard is attributable to a lead.</p></div>`);
-});
 
 // ---------- static -------------------------------------------------------------------------------------------
 app.get('/shared/mapping.js', (_req, res) => res.sendFile(path.join(root, 'server/lib/mapping.js')));

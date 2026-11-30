@@ -28,7 +28,7 @@ function popup(p, { openStudio, openDetails }) {
   d.append(node('div', 'map-pop-value', p.est_value == null ? 'Value not published' : `${fmtMoney(p.est_value)} est. construction value`));
   d.append(node('p', 'map-pop-scope', p.scope));
   const row = node('div', 'map-pop-actions');
-  const a = node('button', 'btn btn-amber btn-sm', 'Launch Outreach');
+  const a = node('button', 'btn btn-amber btn-sm', 'Send a Postcard');
   a.addEventListener('click', () => openStudio(p));
   const b = node('button', 'btn btn-ghost btn-sm', 'Details');
   b.addEventListener('click', () => openDetails(p));

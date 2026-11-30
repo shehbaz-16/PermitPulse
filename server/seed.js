@@ -42,8 +42,10 @@ export async function seed({ reset = false, quiet = false } = {}) {
 
   if (!(await db.query('SELECT 1 FROM contractors LIMIT 1')).rows.length) {
     await db.query(
-      `INSERT INTO contractors (company_name, trade, contact_name, email, phone) VALUES ($1,$2,$3,$4,$5)`,
-      ['Maple Ridge Fence & Interlock', 'fencing', 'Demo Contractor', '', '']);
+      `INSERT INTO contractors (company_name, trade, contact_name, email, phone, slug, tagline, offer_text, brand_color, website)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+      ['Maple Ridge Fence & Interlock', 'fencing', 'Demo Contractor', '', '(905) 555-0142', 'maple-ridge-fence-interlock',
+        'Custom fences, gates and interlock since 2009', '15% off + free on-site quote', '#2F6B4F', null]);
   }
 
   // Demo-only territory availability (clearly labelled as demo in the UI).

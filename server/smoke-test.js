@@ -40,24 +40,32 @@ await t('CSV export (selection) with injection guard', async () => {
 });
 await t('campaign pricing is computed server-side', async () => {
   const { s, d } = await j('POST', '/api/campaigns', { permitId: 1, format: 'postcard', neighbourHomes: 25, social: { enabled: true, budgetCents: 7500, platforms: ['facebook'] } });
-  // mail $36.25 + $99 management fee = $135.25 + HST; the $75 ad spend is billed by Meta/Nextdoor, not invoiced
-  eq(s, 201, 'status'); eq(d.subtotal_cents, 13525, 'subtotal'); eq(d.total_cents, 15283, 'total'); eq(d.social_budget_cents, 7500, 'ad spend recorded');
+  // mail only: $2.50 + 25 × $1.35 = $36.25 + HST; any leftover social fields from old clients are ignored
+  eq(s, 201, 'status'); eq(d.subtotal_cents, 3625, 'subtotal'); eq(d.total_cents, 4096, 'total'); eq(d.social_enabled, false, 'no social');
+  eq(/^[a-f0-9]{10}$/.test(d.track_code), true, 'QR track code');
   eq((await j('POST', '/api/campaigns', { permitId: 1, format: 'postcard', neighbourHomes: 7 })).s, 400, 'tamper');
-  eq((await j('POST', '/api/campaigns', { permitId: 1, format: 'postcard', neighbourHomes: 10, social: { enabled: true, budgetCents: 4000, platforms: ['facebook'] } })).s, 400, 'budget below minimum');
-  eq((await j('POST', '/api/campaigns', { permitId: 1, format: 'postcard', neighbourHomes: 10, social: { enabled: true, budgetCents: 10000, durationDays: 9, platforms: ['facebook'] } })).s, 400, 'invalid length');
 });
-await t('managed social requests: created, listed, status flows to campaign', async () => {
-  const { s, d } = await j('POST', '/api/campaigns', { permitId: 1, format: 'postcard', neighbourHomes: 10,
-    social: { enabled: true, budgetCents: 25000, durationDays: 14, platforms: ['nextdoor', 'facebook'], accountStatus: 'needs_help', notes: 'Spring promo' } });
-  eq(s, 201, 'created'); eq(d.social_request.status, 'new', 'request status'); eq(d.social_request.duration_days, 14, 'length');
-  eq(d.social_request.notified, 'not_configured', 'no email in tests');
-  const list = (await j('GET', '/api/social-requests')).d;
-  const r = list.items.find((x) => x.id === d.social_request.id);
-  eq(r.notes, 'Spring promo', 'notes'); eq(r.targeting.facebook.includes('25 km'), true, 'meta 25 km'); eq(list.newCount >= 1, true, 'new count');
-  eq((await j('PUT', `/api/social-requests/${r.id}`, { status: 'live', manager_notes: 'Ad id 123' })).s, 200, 'update');
-  const camp = (await j('GET', '/api/campaigns')).d.items.find((x) => x.id === d.id);
-  eq(camp.social_status, 'Social: Live', 'contractor sees status'); eq(camp.social_request_status, 'live', 'joined status');
-  eq((await j('PUT', `/api/social-requests/${r.id}`, { status: 'bogus' })).s, 400, 'invalid status');
+await t('business profile, QR contact page and scan tracking', async () => {
+  const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
+  const p = (await j('PUT', '/api/contractor', { company_name: 'Maple Ridge Fence & Interlock', phone: '(905) 555-0142', website: 'mapleridgefence.ca',
+    google_url: 'https://maps.app.goo.gl/abc123', tiktok_handle: '@mapleridge', brand_color: '#2f6b4f', postcard_style: 'clean', tagline: 'Fences since 2009', logo_data: png })).d;
+  eq(p.slug, 'maple-ridge-fence-interlock', 'slug'); eq(p.website, 'https://mapleridgefence.ca/', 'website normalised'); eq(p.tiktok_handle, 'mapleridge', 'tiktok');
+  eq(p.brand_color, '#2F6B4F', 'colour'); eq(p.logo_data, undefined, 'image not inlined'); eq(p.logo_url.startsWith(`/brand/${p.id}/logo`), true, 'logo url');
+  const img = await fetch(base + p.logo_url); eq(img.headers.get('content-type'), 'image/png', 'logo served');
+  eq((await j('PUT', '/api/contractor', { phone: '12' })).s, 400, 'bad phone');
+  eq((await j('PUT', '/api/contractor', { logo_data: 'data:image/svg+xml;base64,PHN2Zz4=' })).s, 400, 'no svg');
+  eq((await j('PUT', '/api/contractor', { brand_color: 'red' })).s, 400, 'bad colour');
+  eq((await j('GET', '/api/meta')).d.postcardStyles.length, 3, 'styles');
+
+  const camp = (await j('POST', '/api/campaigns', { permitId: 1, format: 'postcard', neighbourHomes: 10, couponCode: 'MARKHAM15' })).d;
+  const page = await fetch(base + `/c/${p.slug}?code=MARKHAM15&t=${camp.track_code}`).then((r) => r.text());
+  eq(page.includes('Maple Ridge Fence &amp; Interlock') && page.includes('tel:9055550142') && page.includes('MARKHAM15'), true, 'contact page');
+  eq(page.includes('mapleridgefence.ca') && page.includes('maps.app.goo.gl') && page.includes('tiktok.com/@mapleridge'), true, 'links');
+  await fetch(base + `/c/${p.slug}?code=MARKHAM15&t=preview`);
+  eq((await j('GET', '/api/campaigns')).d.items.find((x) => x.id === camp.id).scans, 1, 'scan counted once (preview ignored)');
+  eq((await fetch(base + '/c/nobody-here')).status, 404, 'unknown page');
+  eq((await fetch(base + '/offer/SAVE15', { redirect: 'manual' })).status, 302, 'old QR links redirect');
+  eq((await j('GET', '/api/social-requests')).s === 200, false, 'social queue removed');
 });
 await t('alerts: validation, save, preview, log', async () => {
   eq((await j('PUT', '/api/alerts/subscription', { email_enabled: true, email: 'nope' })).s, 422, 'invalid');
@@ -69,7 +77,7 @@ await t('territory cap of 2 + waitlist', async () => {
   const b = { plan: 'pro', trade: 'tree', neighbourhoods: ['Cornell'], email: 'a@b.ca' };
   eq((await j('POST', '/api/territory/reserve', b)).d.outcome, 'pro_territory_reserved', '1st'); await j('POST', '/api/territory/reserve', b);
   eq((await j('POST', '/api/territory/reserve', b)).d.outcome, 'pro_waitlisted_trade_full', '3rd');
-  const st = (await j('GET', '/api/billing/status')).d; eq(st.plan, 'pro', 'demo mode activates plan'); eq(st.socialIncludedRemaining, 1, 'pro includes 1 social campaign');
+  const st = (await j('GET', '/api/billing/status')).d; eq(st.plan, 'pro', 'demo mode activates plan');
   eq((await j('POST', '/api/waitlist', { city_slug: 'aurora', trade: 'tree', email: 'a@b.ca' })).s, 201, 'waitlist');
   eq((await j('POST', '/api/waitlist', { city_slug: 'vaughan', trade: 'tree', email: 'a@b.ca' })).s, 400, 'active city not waitlisted');
   eq((await j('POST', '/api/cities/addon', { city_slug: 'mississauga', trade: 'tree', email: 'a@b.ca' })).s, 201, 'add-on city');
@@ -159,17 +167,10 @@ await t('extracted facts + record details', async () => {
 await t('social profiles: validate, normalise, clear', async () => {
   eq((await j('PUT', '/api/contractor', { instagram_handle: 'bad handle!' })).s, 400, 'bad ig');
   eq((await j('PUT', '/api/contractor', { facebook_page: 'https://evil.example/maple' })).s, 400, 'non-facebook url');
-  const r = (await j('PUT', '/api/contractor', { instagram_handle: 'https://instagram.com/@maple.fence/?hl=en'.replace('@', ''), facebook_page: 'maplefence', nextdoor_name: 'Maple Ridge Fence' })).d;
+  const r = (await j('PUT', '/api/contractor', { instagram_handle: 'https://instagram.com/maple.fence/?hl=en', facebook_page: 'maplefence' })).d;
   eq((await j('PUT', '/api/contractor', { facebook_page: 'facebook.com/maplefence/' })).d.facebook_page, 'https://facebook.com/maplefence', 'fb without scheme');
-  eq(r.instagram_handle, 'maple.fence', 'ig'); eq(r.facebook_page, 'https://facebook.com/maplefence', 'fb'); eq(r.nextdoor_name, 'Maple Ridge Fence', 'nd');
-  eq((await j('PUT', '/api/contractor', { nextdoor_name: '' })).d.nextdoor_name, null, 'clear');
-  await j('PUT', '/api/contractor', { nextdoor_name: 'Maple Ridge Fence' });
-});
-await t('campaign social platforms required + recorded', async () => {
-  const id = (await j('GET', '/api/permits')).d.items[0].id;
-  eq((await j('POST', '/api/campaigns', { permitId: id, format: 'postcard', neighbourHomes: 10, social: { enabled: true, budgetCents: 5000, platforms: [] } })).s, 400, 'none picked');
-  const r = await j('POST', '/api/campaigns', { permitId: id, format: 'postcard', neighbourHomes: 10, social: { enabled: true, budgetCents: 5000, platforms: ['nextdoor', 'instagram', 'tiktok'] } });
-  eq(r.s, 201, 'created'); eq(JSON.stringify(r.d.social_platforms), '["nextdoor","instagram"]', 'platforms filtered'); eq(r.d.posting_as.instagram, '@maple.fence', 'posting as');
+  eq(r.instagram_handle, 'maple.fence', 'ig'); eq(r.facebook_page, 'https://facebook.com/maplefence', 'fb');
+  eq((await j('PUT', '/api/contractor', { website: '' })).d.website, null, 'clear');
 });
 await t('AI summary: off by default, safe prompt, cached', async () => {
   const items = (await j('GET', '/api/permits')).d.items; const target = items[0];
@@ -233,15 +234,14 @@ await t('door-knock route sheet: self-serve, etiquette, HVAC warning', async () 
   const r = await j('POST', '/api/campaigns', { permitId: id, trade: 'fencing', format: 'postcard', neighbourHomes: 10, doorKnock: { doors: 25 } });
   eq(r.s, 201, 'campaign still works'); eq(r.d.subtotal_cents, 250 + 1350, 'no paid door knocking is charged');
 });
-await t('team password protects the queue, sync and settings', async () => {
+await t('team password protects sync and settings', async () => {
   process.env.TEAM_PASSWORD = 's3cret';
-  eq((await j('GET', '/api/social-requests')).s, 401, 'queue locked');
   eq((await j('POST', '/api/sync', {})).s, 401, 'sync locked');
   eq((await j('PUT', '/api/settings', { showDemo: true })).s, 401, 'settings locked');
   eq((await j('GET', '/api/sync/status')).s, 200, 'sync status stays public');
   const auth = { Authorization: 'Basic ' + Buffer.from('team:s3cret').toString('base64') };
-  eq((await fetch(base + '/api/social-requests', { headers: auth })).status, 200, 'unlocked with password');
-  eq((await fetch(base + '/api/social-requests', { headers: { Authorization: 'Basic ' + Buffer.from('team:nope').toString('base64') } })).status, 401, 'wrong password');
+  eq((await fetch(base + '/api/sync', { method: 'POST', headers: { ...auth, 'Content-Type': 'application/json' }, body: JSON.stringify({ source: 'seed' }) })).status, 200, 'unlocked with password');
+  eq((await fetch(base + '/api/sync', { method: 'POST', headers: { Authorization: 'Basic ' + Buffer.from('team:nope').toString('base64') } })).status, 401, 'wrong password');
   delete process.env.TEAM_PASSWORD;
 });
 await t('email: sign-ups notify the team, test-mode override, sample alert emails', async () => {
@@ -258,7 +258,7 @@ await t('email: sign-ups notify the team, test-mode override, sample alert email
   eq(alert.to[0], 'owner@example.ca', 'override redirects contractor email'); eq(alert.subject.startsWith('[for contractor@example.ca]'), true, 'intended recipient shown'); eq(alert.html.includes('PermitPulse'), true, 'html body');
   mock.close(); for (const k of ['RESEND_BASE_URL', 'NOTIFY_EMAIL', 'EMAIL_OVERRIDE_TO']) delete process.env[k]; process.env.RESEND_API_KEY = '';
 });
-await t('billing: demo mode, Stripe Checkout, verify, webhook signature, Pro waiver', async () => {
+await t('billing: demo mode, Stripe Checkout, verify, webhook signature', async () => {
   const id = (await j('GET', '/api/permits')).d.items[0].id;
   const demo = await j('POST', '/api/campaigns', { permitId: id, format: 'postcard', neighbourHomes: 10 });
   eq(demo.d.payment_status, 'demo', 'no Stripe key → demo'); eq(demo.d.checkout_url, null, 'no checkout url');
@@ -281,9 +281,9 @@ await t('billing: demo mode, Stripe Checkout, verify, webhook signature, Pro wai
   await new Promise((r) => mock.listen(0, r));
   process.env.STRIPE_SECRET_KEY = 'sk_test_mock'; process.env.STRIPE_BASE_URL = `http://localhost:${mock.address().port}`;
 
-  const paidCamp = await j('POST', '/api/campaigns', { permitId: id, format: 'postcard', neighbourHomes: 25, social: { enabled: true, budgetCents: 30000, platforms: ['facebook'] } });
+  const paidCamp = await j('POST', '/api/campaigns', { permitId: id, format: 'postcard', neighbourHomes: 25 });
   eq(paidCamp.d.payment_status, 'unpaid', 'unpaid until checkout'); eq(paidCamp.d.checkout_url.startsWith('https://checkout.stripe.test/'), true, 'checkout url');
-  eq(lastBody.includes('line_items[1][price_data][unit_amount]=9900'), true, 'setup fee line'); eq(lastBody.includes('30000'), false, 'ad spend never charged by us');
+  eq(lastBody.includes('line_items[0][price_data][unit_amount]=3625'), true, 'mail line'); eq(lastBody.includes('9900'), false, 'no setup fee');
   const sid = paidCamp.d.stripe_session_id;
   eq((await j('GET', `/api/billing/verify?session_id=${sid}`)).d.applied, false, 'not paid yet');
   sessions[sid].payment_status = 'paid'; sessions[sid].status = 'complete';
@@ -307,14 +307,6 @@ await t('billing: demo mode, Stripe Checkout, verify, webhook signature, Pro wai
   eq(status.plan, 'pro', 'plan active');
   eq((await j('GET', '/api/meta')).d.tradeAccess.all, true, 'pro sees every trade');
   eq((await j('POST', '/api/trades/addon', { trade: 'painting' })).s, 400, 'pro needs no add-ons');
-  // An earlier test already activated Pro (demo mode) and may have used this month's included campaign.
-  const social = () => j('POST', '/api/campaigns', { permitId: id, format: 'postcard', neighbourHomes: 10, social: { enabled: true, budgetCents: 10000, platforms: ['nextdoor'] } });
-  if (status.socialIncludedRemaining === 1) {
-    const waived = await social();
-    eq(waived.d.management_waived, true, 'included pro campaign waived'); eq(waived.d.social_request.management_cents, 0, 'no setup fee');
-  } else eq(status.socialIncludedRemaining, 0, 'included campaign already used');
-  eq((await j('GET', '/api/billing/status')).d.socialIncludedRemaining, 0, 'allowance used up');
-  eq((await social()).d.social_request.management_cents, 9900, 'next campaign pays setup');
   mock.close(); delete process.env.STRIPE_BASE_URL; process.env.STRIPE_SECRET_KEY = ''; process.env.STRIPE_WEBHOOK_SECRET = '';
 });
 await t('Toronto early permits, merge, statuses, multi-city, hiring-odds filter, location', async () => {

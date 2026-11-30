@@ -1,6 +1,6 @@
 // Outgoing email through Resend (resend.com). Configure in .env:
 //   RESEND_API_KEY=re_...            required to actually send
-//   NOTIFY_EMAIL=you@example.com     where team notifications go (new sign-ups, social requests)
+//   NOTIFY_EMAIL=you@example.com     where team notifications go (new sign-ups, city add-ons)
 //   EMAIL_OVERRIDE_TO=you@example.com  optional test mode: EVERY email goes here instead, with the intended
 //                                    recipient noted at the top. Leave empty in production.
 //   NOTIFY_FROM="PermitPulse <alerts@yourdomain.ca>"  optional; defaults to Resend's shared test sender, which

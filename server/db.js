@@ -40,6 +40,12 @@ export async function migrate() {
   await d.exec(sql);
   await migrateTrades(d);
   await migrateSecondUnits(d);
+  // Every contractor needs a slug for their QR contact page (/c/:slug).
+  for (const c of (await d.query('SELECT id, company_name FROM contractors WHERE slug IS NULL')).rows) {
+    const base = String(c.company_name).toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 48) || 'contractor';
+    const taken = (await d.query('SELECT 1 FROM contractors WHERE slug=$1', [base])).rows.length;
+    await d.query('UPDATE contractors SET slug=$2 WHERE id=$1', [c.id, taken ? `${base}-${c.id}` : base]);
+  }
   return d;
 }
 

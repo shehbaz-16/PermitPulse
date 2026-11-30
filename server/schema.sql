@@ -108,6 +108,18 @@ CREATE TABLE IF NOT EXISTS contractors (
 ALTER TABLE contractors ADD COLUMN IF NOT EXISTS facebook_page TEXT;
 ALTER TABLE contractors ADD COLUMN IF NOT EXISTS instagram_handle TEXT;
 ALTER TABLE contractors ADD COLUMN IF NOT EXISTS nextdoor_name TEXT;
+-- Business profile: printed on every postcard and shown on the contractor's QR contact page.
+ALTER TABLE contractors ADD COLUMN IF NOT EXISTS slug TEXT;
+ALTER TABLE contractors ADD COLUMN IF NOT EXISTS website TEXT;
+ALTER TABLE contractors ADD COLUMN IF NOT EXISTS google_url TEXT;
+ALTER TABLE contractors ADD COLUMN IF NOT EXISTS tiktok_handle TEXT;
+ALTER TABLE contractors ADD COLUMN IF NOT EXISTS tagline TEXT;
+ALTER TABLE contractors ADD COLUMN IF NOT EXISTS offer_text TEXT;
+ALTER TABLE contractors ADD COLUMN IF NOT EXISTS brand_color TEXT;
+ALTER TABLE contractors ADD COLUMN IF NOT EXISTS postcard_style TEXT;
+ALTER TABLE contractors ADD COLUMN IF NOT EXISTS logo_data TEXT;    -- small data: URL (resized in the browser)
+ALTER TABLE contractors ADD COLUMN IF NOT EXISTS photo_data TEXT;   -- one project photo for the postcard front
+ALTER TABLE contractors ADD COLUMN IF NOT EXISTS images_updated_at TIMESTAMPTZ;
 ALTER TABLE permits ADD COLUMN IF NOT EXISTS details JSONB NOT NULL DEFAULT '{}';
 ALTER TABLE permits ADD COLUMN IF NOT EXISTS enrichment JSONB;
 
@@ -160,9 +172,17 @@ ALTER TABLE contractors ADD COLUMN IF NOT EXISTS stripe_subscription_id TEXT;
 ALTER TABLE contractors ADD COLUMN IF NOT EXISTS trades JSONB NOT NULL DEFAULT '[]';   -- trades the contractor follows
 ALTER TABLE contractors ADD COLUMN IF NOT EXISTS extra_trades INT NOT NULL DEFAULT 0;  -- paid trade add-ons beyond the plan
 ALTER TABLE campaigns ADD COLUMN IF NOT EXISTS posting_as JSONB NOT NULL DEFAULT '{}';
+ALTER TABLE campaigns ADD COLUMN IF NOT EXISTS track_code TEXT;   -- printed in the QR link, so scans are counted per mailing
 
--- Managed ("done for you") social campaigns: the contractor requests, the PermitPulse team builds it by hand
--- in the contractor's own Meta / Nextdoor ad accounts, gets approval, and sets it live.
+-- One row per QR scan on a contractor's contact page. No personal data: just which mailing it came from.
+CREATE TABLE IF NOT EXISTS qr_scans (
+  id            SERIAL PRIMARY KEY,
+  contractor_id INT NOT NULL REFERENCES contractors(id),
+  campaign_id   INT REFERENCES campaigns(id) ON DELETE SET NULL,
+  created_at    TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- Legacy: managed social campaigns were retired. Rows are kept for history; nothing creates new ones.
 CREATE TABLE IF NOT EXISTS social_requests (
   id               SERIAL PRIMARY KEY,
   campaign_id      INT NOT NULL REFERENCES campaigns(id) ON DELETE CASCADE,

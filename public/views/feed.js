@@ -76,7 +76,7 @@ export function PermitCard({ p, selected, onSelect, onChange, tradeKey }) {
       ${p.odds && html`<p class=${`odds odds-${p.odds.key}`}><b>${p.odds.label}${p.odds.trade && !tradeKey ? ` · ${tradeLabel(p.odds.trade)}` : ''}</b><span>${p.odds.reason}</span></p>`}
       <div class="why-trades">${p.trades.slice(0, 4).map((t) => html`<span class="chip">${tradeLabel(t)}</span>`)}</div></div>
     <div class="lead-actions">
-      <button class="btn btn-amber" onClick=${() => openStudio(p)}><${Icon} name="send" size=${16} /> Launch Outreach (Mail + Social)</button>
+      <button class="btn btn-amber" onClick=${() => openStudio(p)}><${Icon} name="send" size=${16} /> Send a Postcard</button>
       <button class="btn btn-ghost" onClick=${() => openDetails(p)}><${Icon} name="pin" size=${16} /> View Radius & Details</button>
       <${LeadStatusSelect} value=${p.lead_status} onChange=${(s) => patch({ status: s })} />
     </div>
@@ -297,6 +297,6 @@ export function DetailsDrawer({ permit, onClose }) {
           <a class="btn btn-ghost btn-sm" href=${withCity(`/api/permits.csv?ids=${p.id}`)} download><${Icon} name="download" size=${15} /> CSV</a>
         </div>
       </div>
-      <div class="drawer-foot"><button class="btn btn-amber btn-block" onClick=${() => openStudio(p)}><${Icon} name="send" size=${16} /> Launch Outreach (Mail + Social)</button></div>
+      <div class="drawer-foot"><button class="btn btn-amber btn-block" onClick=${() => openStudio(p)}><${Icon} name="send" size=${16} /> Send a Postcard</button></div>
     </aside></div>`;
 }

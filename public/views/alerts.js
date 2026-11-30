@@ -38,7 +38,7 @@ function SampleModal({ data, onClose }) {
             <h3>${data.email.items.length} new permits · ${data.email.total} in projects</h3>
             <p>${data.email.intro}</p>
             ${data.email.items.map((i) => html`<div class="email-item"><div class="email-item-h"><b>${i.address}</b><span>${i.value}</span></div><small>${i.permit_number} · ${i.neighbourhood || meta.city.name} · filed ${i.filed}</small><p>${i.scope}</p><p class="email-why">${i.why}</p></div>`)}
-            <div class="email-cta">Launch Outreach (Mail + Social)</div>
+            <div class="email-cta">Send a Postcard</div>
             <small class="email-foot">${data.email.footer}</small>
           </div>
         </div>
@@ -116,7 +116,7 @@ export function AlertsView() {
         </section>
       </div>
       <aside class="card-stack">
-        <section class="card tip-card"><h3>What you will get</h3><ul class="ticks"><li>New permits matched to your services, not noise</li><li>Value, scope and a plain-English reason it is a lead</li><li>One tap from alert to a mail + social campaign</li></ul></section>
+        <section class="card tip-card"><h3>What you will get</h3><ul class="ticks"><li>New permits matched to your services, not noise</li><li>Value, scope and a plain-English reason it is a lead</li><li>One tap from alert to a postcard with your logo and QR code</li></ul></section>
         <section class="card"><h3>Recent deliveries</h3>
           ${log.length ? html`<ul class="log">${log.map((l) => html`<li><span class=${`pill pill-${l.channel === 'whatsapp' ? 'green' : l.channel === 'sms' ? 'blue' : 'slate'}`}>${l.channel}</span><span class="log-to">${l.recipient}</span><small>${relTime(l.created_at)}</small></li>`)}</ul>` : html`<p class="muted small">Nothing yet. Save your preferences and send a sample.</p>`}</section>
       </aside>

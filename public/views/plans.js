@@ -6,10 +6,10 @@ const included = `${PRICING.includedCities} cities included`;
 const PLANS = [
   { key: 'starter', name: 'Starter Scout', price: 149, tag: 'Get in the game',
     blurb: 'Know about every relevant permit the day it is filed.',
-    feats: ['Daily Email, SMS & WhatsApp alerts', `${PRICING.includedTrades.starter} services of your choice (+${money(PRICING.extraTradeCents)}/mo per extra service)`, `${included} (Markham, Toronto, Vaughan)`, 'Pay-as-you-go direct mailers ($2.50 property, $1.35 neighbour)', 'Done-for-you social campaigns: $99 setup + your own ad budget', 'Printable door-knock sheets if you want to visit sites yourself', 'Saved leads, notes & CSV export'] },
+    feats: ['Daily Email, SMS & WhatsApp alerts', `${PRICING.includedTrades.starter} services of your choice (+${money(PRICING.extraTradeCents)}/mo per extra service)`, `${included} (Markham, Toronto, Vaughan)`, 'Pay-as-you-go postcards with your logo and QR code ($2.50 property, $1.35 neighbour)', 'QR contact page with your phone, website, Google reviews and socials', 'Printable door-knock sheets if you want to visit sites yourself', 'Saved leads, notes & CSV export'] },
   { key: 'pro', name: 'Exclusive Neighborhood Pro', price: 399, tag: 'Own your territory', featured: true,
     blurb: 'Lock your service in up to 3 neighbourhoods. Only 2 contractors per service per city.',
-    feats: [`Every service included (all ${TRADES.length})`, 'Exclusive lock on your service in up to 3 neighbourhoods', 'Capped at 2 contractors per service in each city', `${included} (Markham, Toronto, Vaughan)`, '50 automated neighbour postcards or letters every month', '1 done-for-you social campaign set up every month, no setup fee (ad budget paid separately)', 'Everything in Starter Scout'] },
+    feats: [`Every service included (all ${TRADES.length})`, 'Exclusive lock on your service in up to 3 neighbourhoods', 'Capped at 2 contractors per service in each city', `${included} (Markham, Toronto, Vaughan)`, '50 branded neighbour postcards or letters included every month', 'QR scan tracking on every mailing', 'Everything in Starter Scout'] },
 ];
 
 function ReserveModal({ plan, slots, interval, onClose, onDone }) {
@@ -91,30 +91,7 @@ function RouteSheetNote() {
   return html`<section class="card">
     <div class="panel-title"><h3>Visiting sites yourself</h3><span class="pill pill-slate">Free in every plan</span></div>
     <p class="muted small">Prefer to drop by in person? Select permits in the feed and print a <b>door-knock sheet</b>: addresses grouped by street, a suggested opener, the project for context, and boxes to track each visit. When and whether to visit is entirely up to you.</p>
-    <p class="muted small">Heads-up: Ontario's Consumer Protection Act bans unsolicited door-to-door selling of furnaces, air conditioners, water heaters, water treatment and duct cleaning, so HVAC contractors should stick to mail and social.</p>
-  </section>`;
-}
-
-function SocialPricing() {
-  const fee = money(PRICING.socialManagementCents);
-  const exMail = 250 + 25 * 135; // permit home + 25 neighbours
-  const exSub = exMail + PRICING.socialManagementCents;
-  const exTax = Math.round(exSub * PRICING.hstRate);
-  return html`<section class="card">
-    <div class="panel-title"><h3>Done-for-you social campaigns: how it works</h3><span class="pill pill-slate">Optional add-on</span></div>
-    <div class="social-how">
-      <div><span class="step-dot">1</span><b>You request it</b><p class="muted small">In Launch Outreach, switch on the social campaign, pick your ad budget (from $50), length and platforms.</p></div>
-      <div><span class="step-dot">2</span><b>We build it</b><p class="muted small">Our team creates the Facebook, Instagram and Nextdoor ads in your own ad accounts within 1 business day and sends you a preview.</p></div>
-      <div><span class="step-dot">3</span><b>You approve, it runs</b><p class="muted small">Nothing goes live without your OK. You see the status on Sent Campaigns and get a results summary when it ends.</p></div>
-    </div>
-    <div class="table-wrap" style="margin-top:14px"><table class="table"><thead><tr><th>What you pay</th><th>Paid to</th><th class="r">Price</th></tr></thead><tbody>
-      <tr><td><b>Setup fee</b><small>We plan, write and build the campaign, then report results</small></td><td>PermitPulse</td><td class="r"><b>${fee}</b> per campaign<small>Pro: 1 included every month</small></td></tr>
-      <tr><td><b>Ad budget</b><small>The money that actually shows your ads. You choose it.</small></td><td>Meta / Nextdoor, from your own card</td><td class="r"><b>From $50</b><small>we never mark it up</small></td></tr>
-    </tbody></table></div>
-    <div class="social-example">
-      <div><b>Suggested budgets</b><p class="muted small">Test: $150 over 14 days (about $11/day). Steady: $300–$500 per month. Busy season: scale up only after a test brings in quote requests.</p></div>
-      <div><b>Example on Starter Scout</b><p class="muted small">Postcards to a permit home + 25 neighbours ${money(exMail)} + setup fee ${fee} = ${money(exSub)} + HST ${money(exTax)} = <b>${money(exSub + exTax)} charged by PermitPulse</b>. A $300 ad budget is billed separately by Meta and Nextdoor.</p></div>
-    </div>
+    <p class="muted small">Heads-up: Ontario's Consumer Protection Act bans unsolicited door-to-door selling of furnaces, air conditioners, water heaters, water treatment and duct cleaning, so HVAC contractors should stick to mail.</p>
   </section>`;
 }
 
@@ -148,7 +125,7 @@ export function PlansView() {
   useEffect(() => { load(); }, []);
   return html`<div class="view">
     <div class="view-head"><div><h1>Plans & Cities</h1><p class="muted">Permits are public records, so anyone can look them up. Exclusive territories cap how many PermitPulse contractors per service get alerts and run mail in your neighbourhoods.</p></div></div>
-    ${meta.contractor.plan_status === 'active' && html`<div class="plan-current"><${Icon} name="check" size=${16} /> You're on <b>${PRICING.plans[meta.contractor.plan]?.name || meta.contractor.plan}</b>${meta.socialIncludedRemaining ? ` · ${meta.socialIncludedRemaining} done-for-you social campaign included this month` : ''}${meta.billing.enabled ? '' : ' (demo)'}</div>`}
+    ${meta.contractor.plan_status === 'active' && html`<div class="plan-current"><${Icon} name="check" size=${16} /> You're on <b>${PRICING.plans[meta.contractor.plan]?.name || meta.contractor.plan}</b>${meta.billing.enabled ? '' : ' (demo)'}</div>`}
     <div class="billing-toggle">
       <div class="seg" role="tablist" aria-label="Billing period"><button class=${interval === 'month' ? 'on' : ''} onClick=${() => setInterval('month')}>Monthly</button><button class=${interval === 'year' ? 'on' : ''} onClick=${() => setInterval('year')}>Yearly <span class="save-chip">2 months free</span></button></div>
       <span class="muted small">Every plan starts with a ${PRICING.trialDays}-day free trial. Cancel anytime.</span>
@@ -166,7 +143,6 @@ export function PlansView() {
       </section>`)}
     </div>
     <${TradesCard} key=${meta.tradeAccess.trades.join() + meta.tradeAccess.limit} />
-    <${SocialPricing} />
     <${RouteSheetNote} />
     <${CityPlan} />
     <section class="card"><div class="panel-title"><h3>Live territory availability · ${meta.city.name}</h3><span class="pill pill-slate">Demo availability</span></div>

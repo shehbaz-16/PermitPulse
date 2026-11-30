@@ -253,7 +253,7 @@ export function whyLead(code, tradeKey) {
   return (tradeKey && (w[tradeKey] || TRADE_WHY[tradeKey])) || w.default;
 }
 
-// Trade-specific social ad hooks
+// Trade-specific one-line offers, printed on the postcard front.
 const HOOKS = {
   fencing: {
     PE: 'Planning a backyard pool or patio this season? Get a free City of Markham compliant fence & interlock quote.',
@@ -314,7 +314,7 @@ const HOOKS = {
   moving: { default: 'Moving into a new home? Local Markham movers and storage. Free moving quote.' },
 };
 
-export function adHook(tradeKey, code, city = 'Markham') {
+export function offerLine(tradeKey, code, city = 'Markham') {
   const h = HOOKS[tradeKey] || HOOKS.reno;
   return (h[code] || h.default).replaceAll('Markham', city);
 }
@@ -396,33 +396,16 @@ export function demoCoords(id, hood) {
   return [Number((c[0] + (a - 0.5) * 0.008).toFixed(5)), Number((c[1] + (b - 0.5) * 0.010).toFixed(5))];
 }
 
-// Social-ad targeting per platform. Meta treats home-repair ads as housing ads in Canada: minimum 25 km radius,
-// no postal-code targeting, no location exclusions. Nextdoor targets by neighbourhood.
-export const META_MIN_RADIUS_KM = 25;
-export function socialTargeting(platform, hood, city) {
-  return platform === 'nextdoor'
-    ? { short: `${hood} neighbourhood`, label: `Neighbours in ${hood}` }
-    : { short: `${META_MIN_RADIUS_KM} km around ${city}`, label: `Across ${city} (${META_MIN_RADIUS_KM} km)` };
-}
-
 // Pricing (authoritative copy lives here; the server recomputes on every campaign).
 export const PRICING = {
   propertyCents: 250,
   neighbourCents: 135,
   neighbourOptions: [0, 10, 25, 50],
-  // Managed social: the contractor's ad spend is billed by Meta/Nextdoor to their own ad account, never by us.
-  socialBudgetsCents: [10000, 25000, 50000],
-  socialBudgetMinCents: 5000,
-  socialBudgetMaxCents: 500000,
-  socialDurations: [7, 14, 30],
-  socialManagementCents: 9900,
-  socialIncludedPerMonth: { pro: 1 }, // campaigns per calendar month with the setup fee waived
   plans: {
     starter: { name: 'Starter Scout', monthlyCents: 14900, annualCents: 149000 }, // annual = 2 months free
     pro: { name: 'Exclusive Neighborhood Pro', monthlyCents: 39900, annualCents: 399000 },
   },
   trialDays: 30,
-  impressionsPerDollar: 32,
   hstRate: 0.13,
   includedTrades: { starter: 3 }, // plans not listed here (Pro, or no plan yet) see every trade
   extraTradeCents: 2900,
@@ -437,30 +420,17 @@ export const PRICING = {
 export const DOORKNOCK_BLOCKED_TRADES = ['hvac'];
 export const DOORKNOCK_CAUTION_TRADES = { plumbing: 'water heaters or water treatment', solar: 'heat pumps', drywall: 'duct cleaning' };
 
-/** What PermitPulse invoices (mail + social fee, plus HST). Ad spend is reported separately, never invoiced. */
-export function priceCampaign({ includeProperty, neighbourHomes, socialEnabled, socialBudgetCents, managementWaived = false }) {
+/** What PermitPulse invoices for a mail campaign, plus HST. */
+export function priceCampaign({ includeProperty, neighbourHomes }) {
   const pieces = (includeProperty ? 1 : 0) + neighbourHomes;
   const mail = (includeProperty ? PRICING.propertyCents : 0) + neighbourHomes * PRICING.neighbourCents;
-  const management = socialEnabled && !managementWaived ? PRICING.socialManagementCents : 0;
-  const adSpend = socialEnabled ? socialBudgetCents : 0;
-  const subtotal = mail + management;
-  const tax = Math.round(subtotal * PRICING.hstRate);
-  return {
-    pieces, mail, management, adSpend, social: adSpend, subtotal, tax, total: subtotal + tax,
-    reach: socialEnabled ? Math.round((socialBudgetCents / 100) * PRICING.impressionsPerDollar) : 0,
-  };
+  const tax = Math.round(mail * PRICING.hstRate);
+  return { pieces, mail, subtotal: mail, tax, total: mail + tax };
 }
 
-export const SOCIAL_REQUEST_STATUSES = [
-  { key: 'new', label: 'Requested', contractor: 'Social: Requested' },
-  { key: 'in_progress', label: 'Setting up', contractor: 'Social: Being set up' },
-  { key: 'awaiting_approval', label: 'Awaiting approval', contractor: 'Social: Awaiting your approval' },
-  { key: 'live', label: 'Live', contractor: 'Social: Live' },
-  { key: 'done', label: 'Finished', contractor: 'Social: Finished' },
-  { key: 'cancelled', label: 'Cancelled', contractor: 'Social: Cancelled' },
-];
-export const SOCIAL_ACCOUNT_STATUSES = [
-  { key: 'ready', label: 'My Meta/Nextdoor ad accounts are ready; I will add PermitPulse as a partner' },
-  { key: 'needs_help', label: 'I need help setting up my ad accounts' },
-  { key: 'unsure', label: 'Not sure' },
+// Postcard looks. Every one is recoloured with the contractor's brand colour and logo.
+export const POSTCARD_STYLES = [
+  { key: 'bold', label: 'Bold', hint: 'Big headline on your brand colour' },
+  { key: 'photo', label: 'Project photo', hint: 'Your best job photo fills the front' },
+  { key: 'clean', label: 'Clean', hint: 'White card, logo up top, colour accents' },
 ];

@@ -6,7 +6,7 @@ To make an add-on city live: set its `status` to `active` in `MUNICIPALITIES` (`
 
 BuildData keys allow 100 requests/day. A sync uses up to `BUILDDATA_MAX_PAGES` (default 5) requests per city, so `npm run seed` for three cities uses about 15. `npm test` blanks the key and never calls the real API.
 
-Permit feed with filters and search, watchlist and lead pipeline with notes, direct-mail + social outreach studio, daily alert previews, territory plans, sync status, and CSV export.
+Permit feed with filters and search, watchlist and lead pipeline with notes, branded postcard studio, business profile with a QR contact page, daily alert previews, territory plans, sync status, and CSV export.
 Print, ads, SMS/WhatsApp/email and payments are **simulated** in demo mode: no API keys needed, everything persists to the database.
 
 ## Run it (macOS Apple Silicon or any Node 18+)
@@ -37,24 +37,29 @@ In the UI: filter the feed → star a lead and set it to Quoted → tick two car
 
 ## Map view
 
-Feed → **Map** (next to List). Same filters and search; pins are coloured by lead status, saved leads have a dark ring, and opening a pin shows the permit, value and Launch Outreach plus a dashed ring showing the approximate reach of a 50-home neighbour mailing.
+Feed → **Map** (next to List). Same filters and search; pins are coloured by lead status, saved leads have a dark ring, and opening a pin shows the permit, value and Send a Postcard plus a dashed ring showing the approximate reach of a 50-home neighbour mailing.
 
-## Social ad targeting (Canada)
+## Branded postcards and the QR contact page
 
-Meta's special-ad-category rules list "housing repairs" as housing ads. For ads shown in Canada that means a minimum 25 km radius, no postal-code targeting and no location exclusions, so Facebook and Instagram boosts are city-wide with neighbourhood wording in the creative (`socialTargeting` / `META_MIN_RADIUS_KM` in `server/lib/mapping.js`). Nextdoor targets by neighbourhood. Street-level precision comes from direct mail. Retargeting postcard QR visitors on Meta needs roughly 100+ visitors before it delivers, so it suits a contractor's whole mail program rather than one campaign. ## Billing (Stripe)
+Social ad campaigns were removed: Meta's housing-ad rules in Canada (25 km minimum radius, no postal codes) make per-permit targeting impossible, and many contractors have no ad accounts. Mail is the street-level channel.
+
+- **Business Profile** (sidebar, or the company chip): logo, brand colour (picked automatically from the logo), one project photo, tagline, offer, phone, email, website, Google Business Profile link, Facebook, Instagram, TikTok, and a default postcard look (Bold, Project photo, Clean). Images are resized in the browser and stored as small data URLs; png / jpeg / webp only. They are served from `/brand/:id/logo|photo`.
+- **Postcards and letters** (`public/views/postcard.js`) are built from that profile, recoloured with the brand colour, and use the trade-specific offer line (`offerLine`).
+- **QR contact page**: every QR code opens `/c/:slug?code=VOUCHER&t=TRACK`, a phone-friendly page with Call, Text, Email, Website, Google reviews and social buttons. Each campaign gets a random `track_code`; scans are stored in `qr_scans` (no personal data) and shown per campaign on Sent Campaigns. `t=preview` is not counted.
+
+## Billing (Stripe)
 
 Without `STRIPE_SECRET_KEY` the app runs in demo mode: plans activate immediately and campaigns are marked "Demo · no charge". With a key (start with a **test** key, `sk_test_...`):
 
 - **Plans**: "Start Starter Scout" / "Lock my territory" open Stripe Checkout for a monthly subscription ($149 or $399 + 13% HST). The plan activates when payment is confirmed.
-- **Campaigns**: "Pay & send" opens Stripe Checkout for mail plus the social setup fee plus HST. Social ad budgets are never charged by PermitPulse.
+- **Campaigns**: "Pay & send" opens Stripe Checkout for the mail plus HST.
 - **Confirmation**: when the contractor returns from Stripe, `GET /api/billing/verify` checks the session with Stripe, so it works on localhost. In production also add a webhook to `POST /api/billing/webhook` (event `checkout.session.completed`) and set `STRIPE_WEBHOOK_SECRET`.
-- **Pro allowance**: an active Pro plan waives the setup fee on 1 social campaign per calendar month.
 
 Test card: 4242 4242 4242 4242, any future expiry, any CVC. HST is a plain line item; consider Stripe Tax and register for HST with the CRA before charging it for real. The app has a single demo contractor and no login, so real billing needs contractor accounts first.
 
 ## Email (Resend)
 
-Set `RESEND_API_KEY`, `NOTIFY_EMAIL` and, while testing, `EMAIL_OVERRIDE_TO` in `.env`. Then new sign-ups (plans, waitlist, add-on cities), social requests and the Daily Alerts "Send Me a Sample" email are sent for real. With `EMAIL_OVERRIDE_TO` set, every email goes to that address with the intended recipient shown in the subject. Without a verified domain, Resend's shared sender only delivers to the address your Resend account was created with; check the junk folder the first time. SMS and WhatsApp remain simulated.
+Set `RESEND_API_KEY`, `NOTIFY_EMAIL` and, while testing, `EMAIL_OVERRIDE_TO` in `.env`. Then new sign-ups (plans, waitlist, add-on cities) and the Daily Alerts "Send Me a Sample" email are sent for real. With `EMAIL_OVERRIDE_TO` set, every email goes to that address with the intended recipient shown in the subject. Without a verified domain, Resend's shared sender only delivers to the address your Resend account was created with; check the junk folder the first time. SMS and WhatsApp remain simulated.
 
 ## Free hosting (Render + Neon)
 
@@ -63,13 +68,13 @@ Set `RESEND_API_KEY`, `NOTIFY_EMAIL` and, while testing, `EMAIL_OVERRIDE_TO` in 
 3. At render.com: New → Blueprint → select the repo (uses `render.yaml`). Fill in `DATABASE_URL` (Neon), `TEAM_PASSWORD`, `BUILDDATA_API_KEY`, `STRIPE_SECRET_KEY`, `RESEND_API_KEY`, `NOTIFY_EMAIL`, `EMAIL_OVERRIDE_TO` and, after the first deploy, `APP_URL`.
 4. The first start creates the tables and loads permits (about 15 BuildData requests). In GitHub add the `APP_URL` and `TEAM_PASSWORD` secrets so `.github/workflows/daily-sync.yml` refreshes permits every morning.
 
-The free Render plan sleeps after ~15 idle minutes, so the first visit after that takes 30–60 seconds. Its disk is wiped on restart, which is why the database lives in Neon. The demo uses one shared contractor profile, so every visitor sees and can change the same demo data; real customers need per-contractor logins first. `TEAM_PASSWORD` protects Social Requests, Data & Sync and the demo-data switch.
+The free Render plan sleeps after ~15 idle minutes, so the first visit after that takes 30–60 seconds. Its disk is wiped on restart, which is why the database lives in Neon. The demo uses one shared contractor profile, so every visitor sees and can change the same demo data; real customers need per-contractor logins first. `TEAM_PASSWORD` protects Data & Sync and the demo-data switch.
 
 ## Pricing model (all values in `PRICING`, `server/lib/mapping.js`)
 
 - Plans: Starter Scout $149/mo (3 trades, +$29/mo per extra trade), Exclusive Neighborhood Pro $399/mo (every trade). Annual billing = 2 months free ($1,490 / $3,990 per year). Every plan starts with a 30-day free trial (card collected by Stripe, charged after the trial). Stripe Checkout accepts promotion codes, so a founding-member coupon can be created in the Stripe dashboard without code changes.
 - Cities: 3 included, $49/mo per extra city, $199/mo for every covered city.
-- Mail: $2.50 per permit home, $1.35 per neighbour. Social: $99 setup per campaign (Pro: 1 included per month); ad budget paid by the contractor to Meta / Nextdoor.
+- Mail: $2.50 per permit home, $1.35 per neighbour. QR contact page and scan tracking included.
 - Site visits are the contractor's choice and are not a paid service: a free printable door-knock sheet (`GET /api/route-sheet`, "Door-knock sheet" in the feed) groups the selected permits by street. It warns HVAC contractors off door knocking and flags plumbing/solar/drywall, because Ontario's Consumer Protection Act (O. Reg. 17/05 s. 35.1) bans unsolicited door-to-door selling of furnaces, air conditioners, air cleaners, water heaters, water treatment and duct cleaning.
 
 ## Early Toronto permits, statuses and multi-city feed
@@ -87,22 +92,16 @@ The details drawer shows a small map and "North-east of Yonge St & York Mills Rd
 
 Toronto's open data leaves the construction value blank on almost all plumbing, mechanical and drain permits. These are usually filed with a main building permit sharing the same `YY NNNNNN` number, so after every sync (and on server start) `borrowRelatedValues` copies that value and records "Value source: Related permit …". Cards say where a value came from, or why it is missing.
 
-## Done-for-you social campaigns
+## Map details
 
-Social campaigns are a managed service, not an automated launch. In the outreach studio the contractor requests a campaign and sets their own ad budget ($50–$5,000), length (7/14/30 days), platforms, ad-account readiness and notes. PermitPulse invoices mail plus a $99 setup fee (`PRICING.socialManagementCents`); the ad budget is paid by the contractor directly to Meta / Nextdoor from their own ad accounts and is shown separately, never invoiced.
-
-Each request lands on **Social Requests** (sidebar, "PermitPulse team") with the permit, budget, per-platform targeting, voucher code, ad text and a fulfilment checklist. Build the ads by hand in Meta Ads Manager (special ad category Housing) and Nextdoor Ads Manager, using partner access to the contractor's accounts, then move the status through Setting up → Awaiting approval → Live → Finished. The contractor sees each status on Sent Campaigns.
-
-Email alerts for new requests: set `RESEND_API_KEY` and `NOTIFY_EMAIL` (optionally `NOTIFY_FROM`) in `.env`. Without them requests are only listed in the app. The team page has no login in this demo and must sit behind staff authentication before real use.
 - Real permits use BuildData's `lat`/`lng` (not every record has them; the map shows "N of M leads on the map").
 - Demo permits get **approximate** positions inside their neighbourhood, and are labelled as such.
 - Map tiles come from OpenStreetMap and need internet; pins still work offline. For a paid product use a tile provider (MapTiler, Mapbox, etc.).
 
-## Value filter, social linking, listing details
+## Value filter, listing details
 
 - **Estimated value**: filter by min/max value or "only permits that publish a value". The (i) disclosure explains it is the applicant-declared construction value on the permit, not a quote, appraisal or contract price, and many permits leave it blank.
 - **Map**: green dots = permit publishes a value (bigger = higher); grey = none; hover shows value + address. Toggle "By lead status" for pipeline colours.
-- **Social profiles** (company chip, top right): Facebook Page, Instagram handle, Nextdoor business name. Proof of concept only: they drive the Facebook, Instagram and Nextdoor ad previews and the campaign log. Nothing is posted. A real integration needs Meta Business/Marketing API OAuth and an ad account (Nextdoor Ads has a separate partner API).
 - **Listing details**: the drawer shows facts extracted from the record. Set `ANTHROPIC_API_KEY` in `.env` for an optional AI summary. Only permit type, status, neighbourhood, value and description are sent (never the address or contacts), and it only restates the record.
 
 ## Trades

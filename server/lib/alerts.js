@@ -26,7 +26,7 @@ export function buildAlert({ permits, sub, contractor, cityName = 'Markham', lic
     smsLines.push(`${i + 1}) ${p.address}${p.neighbourhood ? ` (${p.neighbourhood})` : ''} · ${fmtValue(p.est_value)}`);
     smsLines.push(`   ${p.permit_number} · ${p.scope.length > 58 ? p.scope.slice(0, 55) + '…' : p.scope}`);
   });
-  smsLines.push('', `Est. project value ${fmtValue(total)}. Open PermitPulse to launch mail + social outreach.`, 'Reply STOP to unsubscribe.');
+  smsLines.push('', `Est. project value ${fmtValue(total)}. Open PermitPulse to mail them your postcard.`, 'Reply STOP to unsubscribe.');
 
   const waLines = [`*PermitPulse Ontario* · ${cityName}`, `_${when}_`, '', `*${head}*`, ''];
   top.forEach((p, i) => {
@@ -35,7 +35,7 @@ export function buildAlert({ permits, sub, contractor, cityName = 'Markham', lic
     waLines.push(p.scope);
     if (i < top.length - 1) waLines.push('');
   });
-  waLines.push('', `💰 Est. project value: *${fmtValue(total)}*`, 'Open PermitPulse to launch mail + social outreach.');
+  waLines.push('', `💰 Est. project value: *${fmtValue(total)}*`, 'Open PermitPulse to mail them your postcard.');
 
   const email = {
     subject: `${top.length} new ${cityName} permit leads for ${tradePhrase} · ${fmtValue(total)} in projects`,
