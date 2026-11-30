@@ -81,6 +81,16 @@ CREATE TABLE IF NOT EXISTS permits (
   UNIQUE (municipality_id, source_key, source_id)
 );
 ALTER TABLE permits ADD COLUMN IF NOT EXISTS is_demo BOOLEAN NOT NULL DEFAULT true;
+
+-- Cached map location and nearest major intersection for the details drawer (kept apart so syncs don't wipe it).
+CREATE TABLE IF NOT EXISTS permit_geo (
+  permit_id     INT PRIMARY KEY REFERENCES permits(id) ON DELETE CASCADE,
+  lat           DOUBLE PRECISION,
+  lng           DOUBLE PRECISION,
+  source        TEXT NOT NULL,          -- 'permit' (city published coordinates) | 'geocoded' (looked up from the address)
+  intersection  JSONB,
+  fetched_at    TIMESTAMPTZ NOT NULL DEFAULT now()
+);
 CREATE INDEX IF NOT EXISTS permits_city_filed_idx ON permits (municipality_id, filed_at DESC);
 CREATE INDEX IF NOT EXISTS permits_city_code_idx  ON permits (municipality_id, permit_code);
 CREATE INDEX IF NOT EXISTS permits_city_hood_idx  ON permits (municipality_id, neighbourhood);

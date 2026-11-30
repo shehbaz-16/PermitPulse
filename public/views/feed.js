@@ -1,7 +1,7 @@
 import { MapView } from '/views/map.js';
 import {
-  html, useState, useEffect, useMemo, useCallback, useApp, api, qs, Icon, StatusPill, RadiusDiagram, useDebounced, useLocalState,
-  ValueInfo, TRADES, CODES, LEAD_STATUSES, tradeLabel, whyLead, compactMoney, fmtMoney, filedLabel, daysAgo, fmtDate, updateLead, PRICING, fmtCents, withCity, valueCaption,
+  html, useState, useEffect, useMemo, useCallback, useRef, useApp, api, qs, Icon, StatusPill, RadiusDiagram, useDebounced, useLocalState,
+  ValueInfo, OddsInfo, TRADES, CODES, LEAD_STATUSES, tradeLabel, whyLead, compactMoney, fmtMoney, filedLabel, daysAgo, fmtDate, updateLead, PRICING, fmtCents, withCity, valueCaption,
 } from '/lib.js';
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -62,13 +62,13 @@ export function PermitCard({ p, selected, onSelect, onChange, tradeKey }) {
       <button class=${`star ${p.bookmarked ? 'on' : ''}`} onClick=${() => patch({ bookmarked: !p.bookmarked })} aria-pressed=${p.bookmarked} aria-label=${p.bookmarked ? 'Remove from watchlist' : 'Save to watchlist'}><${Icon} name="star" size=${19} /></button>
     </div>
     <div class="lead-tags">
-      <span class="tag tag-hood"><${Icon} name="pin" size=${12} /> ${p.neighbourhood || meta.city.name}</span>
+      <span class="tag tag-hood"><${Icon} name="pin" size=${12} /> ${p.neighbourhood || p.city_name || meta.city.name}</span>
       <span class="tag">${p.permit_type}</span>
       <${StatusPill} status=${p.status} />
       <span class=${`pill ${p.is_demo ? 'pill-slate' : 'pill-blue'}`} title=${p.is_demo ? 'Fictional sample record for demos' : 'Real public permit record'}>${p.is_demo ? 'Demo record' : 'Public record'}</span>
       <span class="filed">${issuedOnly ? issuedLabel(p.issued_at) : filedLabel(p.filed_at)}</span>
     </div>
-    <div class="lead-addr"><div><h3>${p.address}</h3><span class="muted">${meta.city.name}, ON${p.postal_fsa ? ` · ${p.postal_fsa}` : ''}</span></div>
+    <div class="lead-addr"><div><h3>${p.address}</h3><span class="muted">${p.city_name || meta.city.name}, ON${p.postal_fsa ? ` · ${p.postal_fsa}` : ''}</span></div>
       <div class="lead-value"><b>${p.est_value == null ? (p.is_demo ? 'Not disclosed' : 'Value not published') : fmtMoney(p.est_value)}</b><span>${valueCaption(p)} <${ValueInfo} /></span></div></div>
     <p class="scope">${p.scope}</p>
     ${(() => { const chips = [...(p.facts?.facts || []).map((x) => `${x.label}: ${x.value}`), ...(p.facts?.tags || [])].slice(0, 7); return chips.length ? html`<div class="fact-chips">${chips.map((c) => html`<span>${c}</span>`)}</div>` : null; })()}
@@ -86,7 +86,7 @@ export function PermitCard({ p, selected, onSelect, onChange, tradeKey }) {
 // ---------------------------------------------------------------------------------------------------------------
 const csvUrl = (filters, ids) => withCity(`/api/permits.csv${qs({ ...filters, q: filters.q, ids: ids?.length ? ids.join(',') : undefined })}`);
 
-export function Filters({ f, set, meta, onClear }) {
+export function Filters({ f, set, meta, onClear, multiCity }) {
   const { openTradeAddon } = useApp();
   const ta = meta.tradeAccess;
   const isLocked = (k) => !ta.all && !ta.trades.includes(k);
@@ -109,15 +109,20 @@ export function Filters({ f, set, meta, onClear }) {
     ${!ta.all && html`<p class="muted small">Your plan follows ${ta.trades.length} of ${ta.limit} services. Locked services are $${PRICING.extraTradeCents / 100}/month each, or switch to Pro for every service.</p>`}
     <div class="filter-row">
       <label>Your service<select value=${f.trade} onChange=${(e) => pick(e.target.value)}><option value="all">${ta.all ? 'All services' : 'All my services'}</option>${TRADES.map((t) => html`<option value=${t.key}>${t.label}${isLocked(t.key) ? ` (locked · $${PRICING.extraTradeCents / 100}/mo)` : ''}</option>`)}</select></label>
-      <label>Neighbourhood<select value=${f.neighbourhood} onChange=${(e) => set({ neighbourhood: e.target.value })}><option value="all">All neighbourhoods</option>${meta.neighbourhoods.map((n) => html`<option value=${n.name}>${n.name}</option>`)}</select></label>
+      ${multiCity ? null : html`<label>Neighbourhood<select value=${f.neighbourhood} onChange=${(e) => set({ neighbourhood: e.target.value })}><option value="all">All neighbourhoods</option>${meta.neighbourhoods.map((n) => html`<option value=${n.name}>${n.name}</option>`)}</select></label>`}
       <label>Permit type / code<select value=${f.code} onChange=${(e) => set({ code: e.target.value })}><option value="all">All permit types</option>${CODES.map((c) => html`<option value=${c.code}>${c.label}</option>`)}</select></label>
-      <label>Status<select value=${f.status} onChange=${(e) => set({ status: e.target.value })}><option value="all">Any status</option>${meta.statuses.map((s) => html`<option value=${s}>${s}</option>`)}</select></label>
+      <label>Permit status<select value=${f.status} onChange=${(e) => set({ status: e.target.value })}><option value="all">Any status</option>
+        ${meta.permitStatuses.map((s) => html`<option value=${s.value}>${s.label}</option>`)}
+        ${meta.statuses.filter((s) => !meta.permitStatuses.some((x) => x.value === s)).map((s) => html`<option value=${s}>${s}</option>`)}</select></label>
       <label>Filed from<input type="date" value=${f.from} onChange=${(e) => set({ from: e.target.value })} /></label>
       <label>Filed to<input type="date" value=${f.to} onChange=${(e) => set({ to: e.target.value })} /></label>
     </div>
     <div class="filter-row value-row">
-      <label>Min est. value <${ValueInfo} /><select value=${f.value_min} onChange=${(e) => set({ value_min: e.target.value })}><option value="all">No minimum</option>${[10000, 25000, 50000, 100000, 250000, 500000, 1000000].map((v) => html`<option value=${String(v)}>${fmtMoney(v)}+</option>`)}</select></label>
+      <label><span class="lbl">Min est. value <${ValueInfo} /></span><select value=${f.value_min} onChange=${(e) => set({ value_min: e.target.value })}><option value="all">No minimum</option>${[10000, 25000, 50000, 100000, 250000, 500000, 1000000].map((v) => html`<option value=${String(v)}>${fmtMoney(v)}+</option>`)}</select></label>
       <label>Max est. value<select value=${f.value_max} onChange=${(e) => set({ value_max: e.target.value })}><option value="all">No maximum</option>${[25000, 50000, 100000, 250000, 500000, 1000000, 5000000].map((v) => html`<option value=${String(v)}>Up to ${fmtMoney(v)}</option>`)}</select></label>
+      <label><span class="lbl">Hiring odds <${OddsInfo} /></span><select value=${f.odds} onChange=${(e) => set({ odds: e.target.value })}><option value="all">Any</option>
+        <option value="separate">Usually hired separately</option><option value="depends">Owner may be hiring directly</option>
+        <option value="hide_gc">Hide "main contractor's job"</option><option value="gc">Only "main contractor's job"</option></select></label>
       <label class="check-item has-value"><input type="checkbox" checked=${f.has_value === '1'} onChange=${(e) => set({ has_value: e.target.checked ? '1' : '' })} />Only permits that publish a value</label>
     </div>
     <div class="filter-foot">
@@ -127,7 +132,7 @@ export function Filters({ f, set, meta, onClear }) {
   </div>`;
 }
 
-export const DEFAULT_FILTERS = { q: '', trade: 'all', neighbourhood: 'all', code: 'all', status: 'all', from: '', to: '', sort: 'best', value_min: 'all', value_max: 'all', has_value: '', units: '' };
+export const DEFAULT_FILTERS = { q: '', trade: 'all', neighbourhood: 'all', code: 'all', status: 'all', from: '', to: '', sort: 'best', value_min: 'all', value_max: 'all', has_value: '', units: '', odds: 'all', cities: null };
 
 export function ExportBar({ total, selected, onClearSel, onSelectAll, filters }) {
   const n = selected.size;
@@ -153,7 +158,17 @@ export function FeedView() {
   const [stats, setStats] = useState(null);
   const [sel, setSel] = useState(new Set());
   const [view, setView] = useLocalState('pp.feed.view', 'list');
-  const query = useMemo(() => ({ ...f, q: dq }), [f.trade, f.neighbourhood, f.code, f.status, f.from, f.to, f.sort, f.value_min, f.value_max, f.has_value, f.units, dq]);
+  const activeCities = meta.cities.filter((c) => c.status === 'active');
+  const picked = f.cities || [meta.city.slug];
+  const multiCity = picked.length > 1 || picked[0] !== meta.city.slug;
+  const toggleCity = (slug) => {
+    const next = picked.includes(slug) ? picked.filter((s) => s !== slug) : [...picked, slug];
+    if (next.length) set({ cities: next, neighbourhood: 'all' });
+  };
+  useEffect(() => { set({ cities: null }); }, [meta.city.slug]);
+  const query = useMemo(() => ({ ...f, cities: multiCity ? picked.join(',') : undefined, neighbourhood: multiCity ? 'all' : f.neighbourhood, q: dq }),
+    [f.trade, f.neighbourhood, f.code, f.status, f.from, f.to, f.sort, f.value_min, f.value_max, f.has_value, f.units, f.odds, picked.join(','), meta.city.slug, dq]);
+  const feedTitle = multiCity ? `Live Permit Feed · ${activeCities.filter((c) => picked.includes(c.city_slug)).map((c) => c.name).join(', ')}` : `Live ${meta.city.name} Permit Feed`;
 
   useEffect(() => { api.get('/api/stats').then(setStats).catch(() => {}); }, [tick]);
   useEffect(() => {
@@ -168,9 +183,12 @@ export function FeedView() {
 
   return html`<div class="view">
     <${DemoBanner} stats=${stats} />
-    <div class="view-head"><div><h1>Live ${meta.city.name} Permit Feed</h1><p class="muted">Fresh municipal permits mapped to the services that win the follow-on work. Reach the home while the project is still being planned.</p></div>
+    <div class="view-head"><div><h1>${feedTitle}</h1><p class="muted">Fresh municipal permits mapped to the services that win the follow-on work. Reach the home while the project is still being planned.</p></div>
       <div class="seg" role="tablist" aria-label="Feed view"><button role="tab" aria-selected=${view === 'list'} class=${view === 'list' ? 'on' : ''} onClick=${() => setView('list')}><${Icon} name="feed" size=${14} /> List</button><button role="tab" aria-selected=${view === 'map'} class=${view === 'map' ? 'on' : ''} onClick=${() => setView('map')}><${Icon} name="pin" size=${14} /> Map</button></div></div>
-    <${Filters} f=${f} set=${set} meta=${meta} onClear=${() => setF(DEFAULT_FILTERS)} />
+    ${activeCities.length > 1 && html`<div class="city-chips" role="group" aria-label="Cities in this feed"><span>Cities in this feed</span>
+      ${activeCities.map((c) => html`<button class=${`tchip ${picked.includes(c.city_slug) ? 'on' : ''}`} aria-pressed=${picked.includes(c.city_slug)} onClick=${() => toggleCity(c.city_slug)}>${picked.includes(c.city_slug) ? '✓ ' : ''}${c.name}</button>`)}
+      ${picked.length < activeCities.length ? html`<button class="chip-btn" onClick=${() => set({ cities: activeCities.map((c) => c.city_slug), neighbourhood: 'all' })}>All cities</button>` : null}</div>`}
+    <${Filters} f=${f} set=${set} meta=${meta} multiCity=${multiCity} onClear=${() => setF(DEFAULT_FILTERS)} />
     <${ExportBar} total=${items.length} selected=${sel} filters=${query} onClearSel=${() => setSel(new Set())} onSelectAll=${() => setSel(new Set(items.map((i) => i.id)))} />
     ${lockedTrade ? html`<div class="empty"><${Icon} name="lock" size=${28} /><h3>${tradeLabel(f.trade)} isn't on your plan</h3><p class="muted">Add it for $${PRICING.extraTradeCents / 100}/month, or switch to Pro for every service.</p><button class="btn btn-amber" onClick=${() => openTradeAddon(f.trade)}>Add ${tradeLabel(f.trade)}</button></div>`
       : loading && !items.length ? html`<div class="empty"><div class="spinner"></div></div>`
@@ -202,6 +220,38 @@ function AiSummary({ permit }) {
   </div>`;
 }
 
+const fmtDist = (m) => (m < 1000 ? `${m} m` : `${(m / 1000).toFixed(1)} km`);
+
+function LocationMap({ p }) {
+  const el = useRef();
+  const [loc, setLoc] = useState(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let live = true;
+    api.get(`/api/permits/${p.id}/location`).then((r) => live && setLoc(r)).catch(() => live && setFailed(true));
+    return () => { live = false; };
+  }, [p.id]);
+  useEffect(() => {
+    const L = window.L;
+    if (!L || !el.current || loc?.lat == null) return;
+    const map = L.map(el.current, { scrollWheelZoom: false }).setView([loc.lat, loc.lng], 13);
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap contributors' }).addTo(map);
+    L.circleMarker([loc.lat, loc.lng], { radius: 8, fillColor: '#F2A541', color: '#fff', weight: 3, fillOpacity: 1 }).addTo(map);
+    const t = setTimeout(() => map.invalidateSize(), 250);
+    return () => { clearTimeout(t); map.remove(); };
+  }, [loc]);
+  const gmaps = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${p.address}, ${p.city_name || ''}, ON`)}`;
+  const x = loc?.intersection;
+  return html`<div class="loc-box">
+    <div class="loc-head"><${Icon} name="pin" size=${15} />
+      ${!loc ? html`<span>${failed ? 'Location unavailable right now' : 'Finding the nearest major intersection…'}</span>`
+        : x ? html`<span><b>${x.label}</b>${x.distance_m ? ` · about ${fmtDist(x.distance_m)} from the corner` : ''}</span>`
+        : html`<span>${loc.lat != null ? 'Rough location' : 'The city did not publish a map location for this permit'}</span>`}</div>
+    ${loc?.lat != null ? html`<div class="loc-map" ref=${el}></div>` : null}
+    <div class="loc-foot">${loc?.approximate ? 'Demo record: approximate location. ' : loc?.source === 'geocoded' ? 'Placed from the street address. ' : ''}<a href=${gmaps} target="_blank" rel="noopener">Open in Google Maps</a></div>
+  </div>`;
+}
+
 export function DetailsDrawer({ permit, onClose }) {
   const { openStudio, toast, bump, meta } = useApp();
   const [p, setP] = useState(permit);
@@ -223,10 +273,11 @@ export function DetailsDrawer({ permit, onClose }) {
     ['Postal area', p.postal_fsa || '—'], ['Neighbourhood', p.neighbourhood || '—'], ['Data source', p.source_key]];
   return html`<div class="drawer-wrap" onMouseDown=${(e) => e.target === e.currentTarget && onClose()}>
     <aside class="drawer" role="dialog" aria-label="Permit details">
-      <div class="drawer-head"><div><span class="permit-no">${p.permit_number}</span><h2>${p.address}</h2><span class="muted">${p.neighbourhood ? `${p.neighbourhood}, ` : ''}${meta.city.name} ON · ${p.est_value == null ? `Value not published (${valueCaption(p).toLowerCase()})` : `${fmtMoney(p.est_value)} · ${valueCaption(p).toLowerCase()}`} <${ValueInfo} /></span></div>
+      <div class="drawer-head"><div><span class="permit-no">${p.permit_number}</span><h2>${p.address}</h2><span class="muted">${p.neighbourhood ? `${p.neighbourhood}, ` : ''}${p.city_name || meta.city.name} ON · ${p.est_value == null ? `Value not published (${valueCaption(p).toLowerCase()})` : `${fmtMoney(p.est_value)} · ${valueCaption(p).toLowerCase()}`} <${ValueInfo} /></span></div>
         <button class="icon-btn" onClick=${onClose} aria-label="Close"><${Icon} name="x" /></button></div>
       <div class="drawer-body">
         <p class="scope big">${p.scope}</p>
+        <${LocationMap} p=${p} />
         <div class="detail-grid">${rows.map(([k, v]) => html`<div><span>${k}</span><b>${v}</b></div>`)}</div>
         <h4>Project details</h4>
         ${(() => { const rows2 = [...(p.facts?.facts || []).map((x) => [x.label, x.value]), ...Object.entries(p.details || {})]; return html`${p.facts?.tags?.length ? html`<div class="fact-chips">${p.facts.tags.map((t) => html`<span>${t}</span>`)}</div>` : null}

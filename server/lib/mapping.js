@@ -40,6 +40,19 @@ export const CODES = [
   { code: 'DA',   label: 'DA — Development Application' },
 ];
 
+// Permit stages, earliest first. Markham and Vaughan publish permits once issued; Toronto also publishes earlier stages.
+export const PRE_ISSUE_STATUSES = ['Under Review', 'Issuance Pending', 'On Hold'];
+export const PERMIT_STATUSES = [
+  { value: 'preissue', label: 'Not yet issued (earliest leads)' },
+  { value: 'Under Review', label: 'Filed, under review' },
+  { value: 'Issuance Pending', label: 'Approved, issuing soon' },
+  { value: 'On Hold', label: 'Application on hold' },
+  { value: 'Issued', label: 'Issued, work starting' },
+  { value: 'Completed', label: 'Completed' },
+  { value: 'Expired', label: 'Expired' },
+  { value: 'Cancelled', label: 'Cancelled' },
+];
+
 export const LEAD_STATUSES = [
   { key: 'new',          label: 'New' },
   { key: 'contacted',    label: 'Contacted' },

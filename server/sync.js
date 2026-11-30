@@ -41,6 +41,7 @@ export async function runSync({ citySlug = 'markham', sourceKey = null } = {}) {
         : 'Live endpoint not configured. Loaded fixture data (set the env vars in the README to go live).');
     }
     let upserted = 0;
+    if (a.key === 'toronto_open' && mode === 'live') await dropStaleEarly(city.id, records.map((p) => String(p.source_id)));
     for (const p of records) {
       await db.query(UPSERT, [city.id, a.key, p.source_id, p.permit_number, p.permit_code, p.permit_type, p.category,
         p.status, p.filed_at, p.issued_at, p.status_changed_at, p.street_number, p.street_name, p.unit, p.address,
@@ -58,9 +59,39 @@ export async function runSync({ citySlug = 'markham', sourceKey = null } = {}) {
     }
     results.push({ source: a.key, mode, fetched: records.length, upserted, message });
   }
+  const merged = await mergeEarlyCopies(city.id);
+  if (merged) results.push({ source: 'merge', mode: 'derived', fetched: 0, upserted: merged, message: `${merged} early permit(s) replaced by their issued record.` });
   const borrowed = await borrowRelatedValues(city.id);
   if (borrowed) results.push({ source: 'related-values', mode: 'derived', fetched: 0, upserted: borrowed, message: `${borrowed} permit(s) got a value from a related permit with the same number.` });
   return results;
+}
+
+const UNREFERENCED = `NOT EXISTS (SELECT 1 FROM lead_states l WHERE l.permit_id = p.id)
+  AND NOT EXISTS (SELECT 1 FROM campaigns c WHERE c.permit_id = p.id) AND NOT EXISTS (SELECT 1 FROM social_requests s WHERE s.permit_id = p.id)`;
+
+/** Not-yet-issued Toronto permits that left the city's pre-issuance list. Kept if a contractor saved or mailed them. */
+async function dropStaleEarly(municipalityId, keepIds) {
+  const db = await getDb();
+  await db.query(`DELETE FROM permits p WHERE p.municipality_id = $1 AND p.source_key = 'toronto_open' AND NOT (p.source_id = ANY($2::text[])) AND ${UNREFERENCED}`,
+    [municipalityId, keepIds]);
+}
+
+/** Once a permit arrives from another source (e.g. issued, via BuildData), move saved leads and campaigns onto it and drop the early copy. */
+export async function mergeEarlyCopies(municipalityId) {
+  const db = await getDb();
+  const pairs = (await db.query(
+    `SELECT o.id AS old_id, b.id AS new_id FROM permits o
+     JOIN LATERAL (SELECT id FROM permits b WHERE b.municipality_id = o.municipality_id AND b.source_key <> 'toronto_open'
+                   AND b.permit_number = o.permit_number ORDER BY b.id LIMIT 1) b ON true
+     WHERE o.municipality_id = $1 AND o.source_key = 'toronto_open'`, [municipalityId])).rows;
+  for (const { old_id, new_id } of pairs) {
+    await db.query(`INSERT INTO lead_states (contractor_id, permit_id, status, bookmarked, notes, updated_at)
+      SELECT contractor_id, $2, status, bookmarked, notes, updated_at FROM lead_states WHERE permit_id = $1 ON CONFLICT DO NOTHING`, [old_id, new_id]);
+    await db.query('UPDATE campaigns SET permit_id = $2 WHERE permit_id = $1', [old_id, new_id]);
+    await db.query('UPDATE social_requests SET permit_id = $2 WHERE permit_id = $1', [old_id, new_id]);
+    await db.query('DELETE FROM permits WHERE id = $1', [old_id]);
+  }
+  return pairs.length;
 }
 
 /**

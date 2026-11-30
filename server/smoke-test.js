@@ -4,6 +4,8 @@ process.env.BUILDDATA_API_KEY = ''; // never spend the real .env key's daily quo
 process.env.STRIPE_SECRET_KEY = ''; // never call the real Stripe account in tests; billing tests use a mock
 process.env.RESEND_API_KEY = ''; // never send real email from tests; the email test uses a mock
 process.env.STRIPE_WEBHOOK_SECRET = '';
+process.env.TORONTO_OPEN_DATA = 'off'; // no live Toronto Open Data calls; the adapter is tested with a mock
+process.env.GEO_LOOKUPS = 'off'; // no geocoder calls; the local road extract is still used
 const { start } = await import('./index.js');
 const server = await start(0);
 const base = `http://localhost:${server.address().port}`;
@@ -315,5 +317,56 @@ await t('billing: demo mode, Stripe Checkout, verify, webhook signature, Pro wai
   eq((await social()).d.social_request.management_cents, 9900, 'next campaign pays setup');
   mock.close(); delete process.env.STRIPE_BASE_URL; process.env.STRIPE_SECRET_KEY = ''; process.env.STRIPE_WEBHOOK_SECRET = '';
 });
+await t('Toronto early permits, merge, statuses, multi-city, hiring-odds filter, location', async () => {
+  const http = await import('node:http');
+  const day = (n) => new Date(Date.now() - n * 86400000).toISOString().slice(0, 10) + 'T00:00:00';
+  const row = (o) => ({ PERMIT_NUM: '26 900001 BLD', REVISION_NUM: '00', PERMIT_TYPE: 'Small Residential Projects', STRUCTURE_TYPE: 'SFD - Detached', STREET_NUM: '12', STREET_NAME: 'MAPLE', STREET_TYPE: 'AVE',
+    APPLICATION_DATE: day(5), DESCRIPTION: 'Proposed basement second unit with walk up', EST_CONST_COST: '80000', POSTAL: 'M4J', BUILDER_NAME: 'JOHN SMITH', ...o });
+  const byStatus = {
+    'Under Review ': [row({ STATUS: 'Under Review ' }), row({ PERMIT_NUM: '26 900002 BLD', STRUCTURE_TYPE: 'Office', STATUS: 'Under Review ', DESCRIPTION: 'Office fit-up' })],
+    'Issuance Pending': [row({ PERMIT_NUM: '26 900003 BLD', STATUS: 'Issuance Pending', STREET_NUM: '40', DESCRIPTION: 'Construct new in-ground pool' })],
+  };
+  const mock = http.createServer((req, res) => {
+    const status = JSON.parse(new URL(req.url, 'http://x').searchParams.get('filters') || '{}').STATUS;
+    res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify({ success: true, result: { records: byStatus[status] || [] } }));
+  });
+  await new Promise((r) => mock.listen(0, r));
+  process.env.TORONTO_OPEN_DATA = 'on'; process.env.TORONTO_OPEN_DATA_BASE = `http://localhost:${mock.address().port}`;
+  const r = (await j('POST', '/api/sync?city=toronto', { source: 'toronto_open', city: 'toronto' })).d.results.find((x) => x.source === 'toronto_open');
+  eq(r.mode, 'live', 'live'); eq(r.upserted, 2, 'office skipped');
+  const early = (await j('GET', '/api/permits?city=toronto&status=preissue')).d.items;
+  eq(early.length, 2, 'not-yet-issued filter'); eq(early.map((p) => p.status).sort().join(','), 'Issuance Pending,Under Review', 'stage labels');
+  eq(JSON.stringify(early).includes('JOHN SMITH'), false, 'builder name never stored');
+  eq((await j('GET', '/api/meta?city=toronto')).d.permitStatuses.some((s) => s.value === 'On Hold'), true, 'full status list');
+
+  const { getDb } = await import('./db.js');
+  const db = await getDb();
+  const tor = (await db.query(`SELECT id FROM municipalities WHERE city_slug='toronto'`)).rows[0].id;
+  const oldId = early.find((p) => p.status === 'Under Review').id;
+  await j('PUT', `/api/leads/${oldId}`, { bookmarked: true, notes: 'called owner' });
+  await db.query(`INSERT INTO permits (municipality_id, source_key, source_id, permit_number, permit_code, permit_type, category, status, filed_at, status_changed_at, street_name, address, scope, is_demo)
+    VALUES ($1,'builddata','26 900001 BLD:00','26 900001 BLD','AL','Small Residential Projects','Secondary Suite / Basement','Issued',now(),now(),'Maple Ave','12 Maple Ave','Proposed basement second unit',false)`, [tor]);
+  const { mergeEarlyCopies } = await import('./sync.js');
+  eq(await mergeEarlyCopies(tor), 1, 'merged');
+  const issued = (await j('GET', '/api/permits?city=toronto&q=900001')).d.items;
+  eq(issued.length, 1, 'one copy left'); eq(issued[0].status, 'Issued', 'issued copy kept'); eq(issued[0].bookmarked, true, 'saved lead moved'); eq(issued[0].notes, 'called owner', 'notes moved');
+
+  const one = (await j('GET', '/api/permits?city=toronto')).d.items;
+  const both = (await j('GET', '/api/permits?city=toronto&cities=toronto,markham')).d.items;
+  eq(both.length > one.length, true, 'multi-city adds permits'); eq(new Set(both.map((p) => p.city_slug)).size, 2, 'two cities'); eq(both.every((p) => p.city_name), true, 'city name on every card');
+  eq((await j('GET', '/api/permits?city=toronto&cities=toronto,mississauga')).d.items.every((p) => p.city_slug === 'toronto'), true, 'inactive city ignored');
+  const sep = (await j('GET', '/api/permits?city=toronto&cities=toronto,markham&odds=separate')).d.items;
+  eq(sep.length > 0 && sep.every((p) => p.odds?.key === 'separate'), true, 'odds filter');
+  eq((await j('GET', '/api/permits?city=toronto&cities=toronto,markham&odds=hide_gc')).d.items.some((p) => p.odds?.key === 'gc'), false, 'hide main-contractor jobs');
+
+  const { intersectionFromWays } = await import('./lib/geo.js');
+  const way = (name, pts) => ({ tags: { name, highway: 'primary' }, geometry: pts.map(([lat, lon]) => ({ lat, lon })) });
+  const x = intersectionFromWays(43.7, -79.4, [way('Test Street', [[43.69, -79.402], [43.71, -79.402]]), way('Sample Avenue', [[43.698, -79.41], [43.698, -79.39]])]);
+  eq(x.label, 'North-east of Test St & Sample Ave', 'corner of the nearest grid roads');
+  const mapped = both.find((p) => p.lat != null);
+  if (mapped) { const loc = (await j('GET', `/api/permits/${mapped.id}/location`)).d; eq(loc.lat, mapped.lat, 'permit coordinates used'); }
+  mock.close(); process.env.TORONTO_OPEN_DATA = 'off'; delete process.env.TORONTO_OPEN_DATA_BASE;
+});
+
 console.log(failed ? `\n${failed} test(s) failed` : '\nAll API checks passed');
 server.close(); process.exit(failed ? 1 : 0);

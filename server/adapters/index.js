@@ -9,10 +9,11 @@ import { seedAdapter } from './seedAdapter.js';
 import { arcgisAdapter } from './arcgisAdapter.js';
 import { eplanAdapter } from './eplanAdapter.js';
 import { builddataAdapter, makeBuilddataAdapter } from './builddataAdapter.js';
+import { torontoOpenAdapter } from './torontoOpenAdapter.js';
 
 export const ADAPTERS = {
   markham: [builddataAdapter, arcgisAdapter, eplanAdapter, seedAdapter],
-  toronto: [makeBuilddataAdapter('toronto', 'Toronto')],
+  toronto: [makeBuilddataAdapter('toronto', 'Toronto'), torontoOpenAdapter],
   vaughan: [makeBuilddataAdapter('vaughan', 'Vaughan')],
 };
 

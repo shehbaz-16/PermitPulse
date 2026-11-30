@@ -201,8 +201,16 @@ export function ValueInfo() {
       <p>Use it to prioritise leads, not to price a job. Demo records show fictional values.</p></div></details>`;
 }
 
+export function OddsInfo() {
+  return html`<details class="info-pop"><summary aria-label="How are hiring odds estimated?" title="How is this estimated?"><${Icon} name="info" size=${14} /></summary>
+    <div class="info-pop-body"><b>How we estimate hiring odds</b>
+      <p>Permits almost never say whether a general contractor or the homeowner is running the job, so this is an <b>estimate</b>, not a fact about that home.</p>
+      <p>It is based on the type of permit, what the description says (pool, new home, basement apartment, addition, etc.) and your service. For example: builders bring their own trades on new homes; pool companies rarely build the fence; many owners manage basement apartments themselves; and if your own trade pulled the permit, the owner already has someone.</p>
+      <p>Use it to decide which permits to mail first.</p></div></details>`;
+}
+
 export function StatusPill({ status }) {
-  const k = status === 'Issued' ? 'green' : status === 'Under Review' ? 'blue' : 'slate';
+  const k = status === 'Issued' ? 'green' : status === 'Under Review' || status === 'Issuance Pending' ? 'blue' : status === 'On Hold' ? 'amber' : 'slate';
   return html`<span class=${`pill pill-${k}`}>${status}</span>`;
 }
 

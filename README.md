@@ -72,6 +72,17 @@ The free Render plan sleeps after ~15 idle minutes, so the first visit after tha
 - Mail: $2.50 per permit home, $1.35 per neighbour. Social: $99 setup per campaign (Pro: 1 included per month); ad budget paid by the contractor to Meta / Nextdoor.
 - Site visits are the contractor's choice and are not a paid service: a free printable door-knock sheet (`GET /api/route-sheet`, "Door-knock sheet" in the feed) groups the selected permits by street. It warns HVAC contractors off door knocking and flags plumbing/solar/drywall, because Ontario's Consumer Protection Act (O. Reg. 17/05 s. 35.1) bans unsolicited door-to-door selling of furnaces, air conditioners, air cleaners, water heaters, water treatment and duct cleaning.
 
+## Early Toronto permits, statuses and multi-city feed
+
+- `server/adapters/torontoOpenAdapter.js` pulls Toronto permits that are not yet issued (Under Review, Issuance Pending, On Hold) from the City of Toronto Open Data portal (Open Government Licence – Toronto). No key needed; `TORONTO_OPEN_DATA=off` disables it. `BUILDER_NAME` is never read. When BuildData later brings the issued permit with the same number, `mergeEarlyCopies` moves saved leads and campaigns onto it and removes the early copy.
+- Markham and Vaughan only publish permits once issued. The status filter lists every stage (`PERMIT_STATUSES`) plus "Not yet issued (earliest leads)".
+- `?cities=markham,toronto` on `/api/permits`, the CSV and the route sheet combines active cities; the feed has city chips for it.
+- Hiring odds (`hireOdds` in `mapping.js`) are rule-based estimates from permit type, description and trade; permits rarely name the contractor. `?odds=separate|depends|gc|hide_gc` filters by them.
+
+## Location and nearest major intersection
+
+The details drawer shows a small map and "North-east of Yonge St & York Mills Rd". Intersections are computed locally from `server/data/arterials.json`, a one-time OpenStreetMap extract of named trunk/primary/secondary roads (regenerate with `node server/scripts/extract-arterials.js`; © OpenStreetMap contributors, ODbL). Permits without published coordinates are geocoded once from the street address via Nominatim (1 request/second, cached in `permit_geo`). `GEO_LOOKUPS=off` disables outside calls.
+
 ## Missing construction values (Toronto)
 
 Toronto's open data leaves the construction value blank on almost all plumbing, mechanical and drain permits. These are usually filed with a main building permit sharing the same `YY NNNNNN` number, so after every sync (and on server start) `borrowRelatedValues` copies that value and records "Value source: Related permit …". Cards say where a value came from, or why it is missing.

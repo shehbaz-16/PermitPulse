@@ -7,8 +7,9 @@ import { seed } from './seed.js';
 import { runSync, borrowRelatedValues } from './sync.js';
 import { buildAlert } from './lib/alerts.js';
 import { extractFacts, llmEnrich, aiEnabled } from './lib/enrich.js';
+import { geoEnabled, geocode, nearestIntersection } from './lib/geo.js';
 import { TRADES, CODES, LEAD_STATUSES, whyLead, priceCampaign, PRICING, tradeLabel, adHook, socialTargeting, SOCIAL_REQUEST_STATUSES, SOCIAL_ACCOUNT_STATUSES,
-  DOORKNOCK_BLOCKED_TRADES, DOORKNOCK_CAUTION_TRADES, SECOND_UNIT_PATTERN, ODDS, hireOdds } from './lib/mapping.js';
+  DOORKNOCK_BLOCKED_TRADES, DOORKNOCK_CAUTION_TRADES, SECOND_UNIT_PATTERN, ODDS, hireOdds, PRE_ISSUE_STATUSES, PERMIT_STATUSES } from './lib/mapping.js';
 import { notifyTeam, sendEmail, alertEmailHtml, emailConfigured } from './lib/notify.js';
 import { billingEnabled, billingMode, createCheckoutSession, getCheckoutSession, verifyWebhookSignature } from './lib/stripe.js';
 import { ADDON_CITY_SLUGS } from './adapters/fixtures.js';
@@ -126,9 +127,18 @@ function tradeAccess(c) {
   return { all: false, trades: chosen.slice(0, limit), limit, included, extra };
 }
 
+// Cities a feed request covers: ?cities=markham,toronto (active cities only), else the current city.
+async function scopeIds(req, city) {
+  const slugs = String(req.query.cities || '').split(',').map((s) => s.trim()).filter(Boolean);
+  if (!slugs.length) return [city.id];
+  const db = await getDb();
+  const ids = (await db.query(`SELECT id FROM municipalities WHERE city_slug = ANY($1) AND status = 'active'`, [slugs])).rows.map((r) => r.id);
+  return ids.length ? ids : [city.id];
+}
+
 function buildPermitQuery(q, municipalityId, contractorId, includeDemo = true, allowedTrades = null) {
-  const params = [municipalityId, contractorId];
-  const where = ['p.municipality_id = $1'];
+  const params = [Array.isArray(municipalityId) ? municipalityId : [municipalityId], contractorId];
+  const where = ['p.municipality_id = ANY($1::int[])'];
   if (!includeDemo) where.push('p.is_demo = false');
   if (allowedTrades) {
     if (q.trade && q.trade !== 'all' && !allowedTrades.includes(q.trade)) where.push('false');
@@ -141,7 +151,8 @@ function buildPermitQuery(q, municipalityId, contractorId, includeDemo = true, a
     if (q.code === 'HPRP') where.push(`p.permit_code IN ('HP','RP')`);
     else add('p.permit_code = ?', String(q.code));
   }
-  if (q.status && q.status !== 'all') add('p.status = ?', String(q.status));
+  if (q.status === 'preissue') add('p.status = ANY(?::text[])', PRE_ISSUE_STATUSES);
+  else if (q.status && q.status !== 'all') add('p.status = ?', String(q.status));
   if (q.units === '1') add('(p.scope ~* ? OR p.permit_type ~* ?)', SECOND_UNIT_PATTERN);
   if (q.lead_status && q.lead_status !== 'all') add(`COALESCE(ls.status,'new') = ?`, String(q.lead_status));
   if (q.bookmarked === '1') where.push('COALESCE(ls.bookmarked,false) = true');
@@ -160,8 +171,9 @@ function buildPermitQuery(q, municipalityId, contractorId, includeDemo = true, a
   }
   const order = SORTS[q.sort] || SORTS.newest;
   const sql = `SELECT p.*, COALESCE(ls.status,'new') AS lead_status, COALESCE(ls.bookmarked,false) AS bookmarked,
-      COALESCE(ls.notes,'') AS notes
+      COALESCE(ls.notes,'') AS notes, m.name AS city_name, m.city_slug
     FROM permits p
+    JOIN municipalities m ON m.id = p.municipality_id
     LEFT JOIN lead_states ls ON ls.permit_id = p.id AND ls.contractor_id = $2
     WHERE ${where.join(' AND ')} ORDER BY ${order}`;
   return { sql, params };
@@ -215,7 +227,7 @@ app.get('/api/meta', wrap(async (req, res) => {
   const kpi = (await db.query(`SELECT value FROM app_settings WHERE key='demo_kpis'`)).rows[0]?.value;
   res.json({
     city: { slug: city.city_slug, name: city.name, status: city.status, attribution: city.attribution, license: city.license_name },
-    cities, neighbourhoods: hoods, statuses, trades: TRADES, codes: CODES, leadStatuses: LEAD_STATUSES,
+    cities, neighbourhoods: hoods, statuses, permitStatuses: PERMIT_STATUSES, trades: TRADES, codes: CODES, leadStatuses: LEAD_STATUSES,
     showDemo: demoOn, aiEnabled: aiEnabled(),
     billing: { enabled: billingEnabled(), mode: billingEnabled() ? billingMode() : null },
     tradeAccess: tradeAccess(await contractor()),
@@ -247,8 +259,11 @@ app.get('/api/permits', wrap(async (req, res) => {
   if (!city) return bad(res, 'Unknown city', 404);
   const c = await contractor();
   const access = tradeAccess(c);
-  const { sql, params } = buildPermitQuery(req.query, city.id, c.id, await showDemo(), access.all ? null : access.trades);
-  const rows = (await db.query(sql, params)).rows.map((p) => withWhy(p, req.query.trade, access.trades));
+  const { sql, params } = buildPermitQuery(req.query, await scopeIds(req, city), c.id, await showDemo(), access.all ? null : access.trades);
+  let rows = (await db.query(sql, params)).rows.map((p) => withWhy(p, req.query.trade, access.trades));
+  const odds = String(req.query.odds || '');
+  if (ODDS[odds]) rows = rows.filter((p) => p.odds?.key === odds);
+  else if (odds === 'hide_gc') rows = rows.filter((p) => p.odds?.key !== 'gc');
   if (req.query.sort === 'best') rows.sort((a, b) => oddsRank(a) - oddsRank(b));
   const locked = !access.all && Boolean(req.query.trade) && req.query.trade !== 'all' && !access.trades.includes(req.query.trade);
   res.json({ total: rows.length, items: rows, locked });
@@ -258,10 +273,35 @@ app.get('/api/permits/:id(\\d+)', wrap(async (req, res) => {
   const db = await getDb();
   const c = await contractor();
   const r = (await db.query(
-    `SELECT p.*, COALESCE(ls.status,'new') AS lead_status, COALESCE(ls.bookmarked,false) AS bookmarked, COALESCE(ls.notes,'') AS notes
-     FROM permits p LEFT JOIN lead_states ls ON ls.permit_id=p.id AND ls.contractor_id=$2 WHERE p.id=$1`, [req.params.id, c.id])).rows[0];
+    `SELECT p.*, COALESCE(ls.status,'new') AS lead_status, COALESCE(ls.bookmarked,false) AS bookmarked, COALESCE(ls.notes,'') AS notes,
+       m.name AS city_name, m.city_slug
+     FROM permits p JOIN municipalities m ON m.id = p.municipality_id
+     LEFT JOIN lead_states ls ON ls.permit_id=p.id AND ls.contractor_id=$2 WHERE p.id=$1`, [req.params.id, c.id])).rows[0];
   if (!r) return bad(res, 'Permit not found', 404);
   res.json(withWhy(r, req.query.trade, tradeAccess(c).trades));
+}));
+
+app.get('/api/permits/:id(\\d+)/location', wrap(async (req, res) => {
+  const db = await getDb();
+  const p = (await db.query(`SELECT p.id, p.lat, p.lng, p.address, p.is_demo, m.name AS city_name FROM permits p
+    JOIN municipalities m ON m.id = p.municipality_id WHERE p.id = $1`, [req.params.id])).rows[0];
+  if (!p) return bad(res, 'Permit not found', 404);
+  const cached = (await db.query('SELECT lat, lng, source, intersection FROM permit_geo WHERE permit_id = $1', [p.id])).rows[0];
+  if (cached) return res.json({ ...cached, approximate: p.is_demo });
+  let lat = p.lat, lng = p.lng, source = 'permit';
+  if ((lat == null || lng == null) && geoEnabled() && !p.is_demo) {
+    const g = await geocode(p.address, p.city_name).catch(() => null);
+    if (g) { lat = g.lat; lng = g.lng; source = 'geocoded'; }
+  }
+  if (lat == null || lng == null) return res.json({ lat: null, lng: null, source: 'none', intersection: null });
+  let intersection = null;
+  if (geoEnabled()) intersection = await nearestIntersection(lat, lng).catch(() => null);
+  if (intersection || !geoEnabled()) {
+    await db.query(`INSERT INTO permit_geo (permit_id, lat, lng, source, intersection) VALUES ($1,$2,$3,$4,$5::jsonb)
+      ON CONFLICT (permit_id) DO UPDATE SET lat = EXCLUDED.lat, lng = EXCLUDED.lng, source = EXCLUDED.source, intersection = EXCLUDED.intersection, fetched_at = now()`,
+      [p.id, lat, lng, source, JSON.stringify(intersection)]);
+  }
+  res.json({ lat, lng, source, intersection, approximate: p.is_demo });
 }));
 
 app.post('/api/permits/:id(\\d+)/enrich', wrap(async (req, res) => {
@@ -291,7 +331,7 @@ app.get('/api/permits.csv', wrap(async (req, res) => {
   if (!city) return bad(res, 'Unknown city', 404);
   const c = await contractor();
   const access = tradeAccess(c);
-  const { sql, params } = buildPermitQuery(req.query, city.id, c.id, await showDemo(), access.all ? null : access.trades);
+  const { sql, params } = buildPermitQuery(req.query, await scopeIds(req, city), c.id, await showDemo(), access.all ? null : access.trades);
   const rows = (await db.query(sql, params)).rows;
   const head = ['permit_number', 'permit_code', 'permit_type', 'category', 'status', 'lead_status', 'filed_date', 'issue_date',
     'unit', 'street_number', 'street_name', 'municipality', 'province', 'postal_area_fsa', 'neighbourhood',
@@ -299,7 +339,7 @@ app.get('/api/permits.csv', wrap(async (req, res) => {
   const lines = [head.join(',')];
   for (const p of rows) {
     lines.push([p.permit_number, p.permit_code, p.permit_type, p.category, p.status, p.lead_status, ymd(p.filed_at), ymd(p.issued_at),
-      p.unit, p.street_number, p.street_name, city.name, city.province, p.postal_fsa, p.neighbourhood, p.est_value, p.scope, p.source_key]
+      p.unit, p.street_number, p.street_name, p.city_name, city.province, p.postal_fsa, p.neighbourhood, p.est_value, p.scope, p.source_key]
       .map(csvCell).join(','));
   }
   const stamp = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Toronto' });
@@ -562,7 +602,7 @@ app.get('/api/route-sheet', wrap(async (req, res) => {
   if (!city) return bad(res, 'Unknown city', 404);
   const c = await contractor();
   const access = tradeAccess(c);
-  const { sql, params } = buildPermitQuery({ ...req.query, sort: 'newest' }, city.id, c.id, await showDemo(), access.all ? null : access.trades);
+  const { sql, params } = buildPermitQuery({ ...req.query, sort: 'newest' }, await scopeIds(req, city), c.id, await showDemo(), access.all ? null : access.trades);
   const rows = (await db.query(sql, params)).rows.slice(0, 200)
     .sort((a, b) => a.street_name.localeCompare(b.street_name) || (parseInt(a.street_number, 10) || 0) - (parseInt(b.street_number, 10) || 0));
   const trade = TRADES.some((t) => t.key === req.query.trade) ? req.query.trade : c.trade;
