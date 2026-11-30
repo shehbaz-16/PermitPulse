@@ -73,6 +73,7 @@ export function PermitCard({ p, selected, onSelect, onChange, tradeKey }) {
     <p class="scope">${p.scope}</p>
     ${(() => { const chips = [...(p.facts?.facts || []).map((x) => `${x.label}: ${x.value}`), ...(p.facts?.tags || [])].slice(0, 7); return chips.length ? html`<div class="fact-chips">${chips.map((c) => html`<span>${c}</span>`)}</div>` : null; })()}
     <div class="why"><div class="why-h"><${Icon} name="target" size=${14} /> Why This Is a Lead For You</div><p>${why}</p>
+      ${p.odds && html`<p class=${`odds odds-${p.odds.key}`}><b>${p.odds.label}${p.odds.trade && !tradeKey ? ` · ${tradeLabel(p.odds.trade)}` : ''}</b><span>${p.odds.reason}</span></p>`}
       <div class="why-trades">${p.trades.slice(0, 4).map((t) => html`<span class="chip">${tradeLabel(t)}</span>`)}</div></div>
     <div class="lead-actions">
       <button class="btn btn-amber" onClick=${() => openStudio(p)}><${Icon} name="send" size=${16} /> Launch Outreach (Mail + Social)</button>
@@ -121,12 +122,12 @@ export function Filters({ f, set, meta, onClear }) {
     </div>
     <div class="filter-foot">
       <div class="quick"><span>Quick range</span>${[[7, '7 days'], [30, '30 days'], [90, '90 days'], [365, '1 year']].map(([d, l]) => html`<button class="chip-btn" onClick=${() => quick(d)}>${l}</button>`)}<button class="chip-btn" onClick=${onClear}>Clear all</button></div>
-      <label class="sort">Sort<select value=${f.sort} onChange=${(e) => set({ sort: e.target.value })}><option value="newest">Newest filed</option><option value="value">Highest project value</option><option value="status_change">Latest status change</option></select></label>
+      <label class="sort">Sort<select value=${f.sort} onChange=${(e) => set({ sort: e.target.value })}><option value="best">Best odds for you</option><option value="newest">Newest filed</option><option value="value">Highest project value</option><option value="status_change">Latest status change</option></select></label>
     </div>
   </div>`;
 }
 
-export const DEFAULT_FILTERS = { q: '', trade: 'all', neighbourhood: 'all', code: 'all', status: 'all', from: '', to: '', sort: 'newest', value_min: 'all', value_max: 'all', has_value: '', units: '' };
+export const DEFAULT_FILTERS = { q: '', trade: 'all', neighbourhood: 'all', code: 'all', status: 'all', from: '', to: '', sort: 'best', value_min: 'all', value_max: 'all', has_value: '', units: '' };
 
 export function ExportBar({ total, selected, onClearSel, onSelectAll, filters }) {
   const n = selected.size;

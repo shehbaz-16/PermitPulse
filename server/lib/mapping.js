@@ -52,12 +52,13 @@ export const tradeShort = (key) => TRADES.find((t) => t.key === key)?.short || k
 
 // permit code → downstream trades (ordered by strength of fit)
 export const TRADES_BY_CODE = {
-  PE: ['fencing', 'landscaping', 'decks', 'electrical', 'concrete', 'pool', 'bins'],
+  PE: ['fencing', 'landscaping', 'decks', 'electrical', 'plumbing', 'concrete', 'pool', 'bins'],
   HP: ['landscaping', 'fencing', 'windows', 'hvac', 'electrical', 'garage', 'security', 'moving', 'cleaning', 'solar', 'pest'],
   RP: ['bins', 'landscaping', 'fencing', 'windows', 'hvac', 'electrical', 'concrete', 'siding', 'garage', 'cleaning', 'pest'],
   AL: ['reno', 'general', 'hvac', 'electrical', 'plumbing', 'drywall', 'painting', 'flooring', 'kitchen', 'windows', 'waterproofing', 'bins', 'cleaning'],
-  PP: ['waterproofing', 'plumbing', 'drywall'],
-  HV: ['hvac', 'electrical', 'drywall', 'solar'],
+  // A plumbing or mechanical permit is usually pulled by the plumber / HVAC company itself, so those trades are left out.
+  PP: ['waterproofing', 'landscaping', 'concrete', 'drywall'],
+  HV: ['electrical', 'solar'],
   TP: ['tree', 'landscaping', 'bins'],
   DA: ['landscaping', 'electrical', 'hvac', 'bins', 'cleaning', 'security', 'concrete'],
 };
@@ -95,19 +96,72 @@ export const SECOND_UNIT_PATTERN = 'second(ary)? (dwelling )?(unit|suite)|access
 export const SECOND_UNIT_RE = new RegExp(SECOND_UNIT_PATTERN, 'i');
 export const LEGALIZE_RE = /legali[sz]|as-?built|w\/o permit|without (a )?permit/i;
 
+// Second units force new heating, wiring and plumbing, and owners often hire each trade directly.
+const SECOND_UNIT_TRADES = ['plumbing', 'electrical', 'hvac', 'drywall', 'windows', 'flooring', 'painting', 'kitchen', 'reno', 'waterproofing', 'bins', 'cleaning', 'pest'];
+const NEW_HOME_RE = /new (single|detached|semi|dwelling|house|home)/i;
+// Toronto files "Plumbing" / "HVAC" companion permits alongside a building permit; those describe the whole project.
+const isCompanion = (code, text) => (code === 'PP' || code === 'HV') && (SECOND_UNIT_RE.test(text) || NEW_HOME_RE.test(text) || /addition|construct(ion)? of/i.test(text));
+
 export function tradesFor(code, text = '') {
-  const base = TRADES_BY_CODE[code] || [];
-  if (code === 'DA') return base; // commercial / early-stage: keep the generic set
-  const open = ['AL', 'PE', 'HP', 'RP'].includes(code);
+  if (code === 'DA') return TRADES_BY_CODE.DA; // commercial / early-stage: keep the generic set
+  const companion = isCompanion(code, text);
+  const su = SECOND_UNIT_RE.test(text);
+  const base = companion ? (su ? SECOND_UNIT_TRADES : TRADES_BY_CODE.AL) : su ? [...SECOND_UNIT_TRADES, ...(TRADES_BY_CODE[code] || [])] : (TRADES_BY_CODE[code] || []);
+  const open = companion || ['AL', 'PE', 'HP', 'RP'].includes(code);
   const hit = TEXT_TRADES.filter(([re]) => re.test(text)).map(([, k]) => k)
-    .filter((k) => base.includes(k) || (open && !(k === 'reno' && code !== 'AL')));
-  // text-matched trades lead (most specific), then the code defaults; for HV only one of hvac/electrical leads
-  let out = [...new Set([...hit, ...base])];
-  if (code === 'HV') {
-    const lead = hit.filter((k) => k === 'hvac' || k === 'electrical');
-    out = [...new Set([...lead, 'hvac', 'electrical'])];
+    .filter((k) => base.includes(k) || (open && !(k === 'reno' && code !== 'AL' && !companion)));
+  // text-matched trades lead (most specific), then the code defaults
+  return [...new Set([...hit, ...base])].slice(0, 14);
+}
+
+// How likely the homeowner is still choosing this trade themselves, rather than it being inside a main contract.
+export const ODDS = {
+  separate: { label: 'Usually hired separately', rank: 0 },
+  depends: { label: 'Owner may be hiring directly', rank: 1 },
+  gc: { label: "Usually in the main contractor's job", rank: 2 },
+};
+const ALWAYS_SEPARATE = new Set(['security', 'moving', 'cleaning', 'solar', 'pest', 'pool']);
+const OUTDOOR = new Set(['fencing', 'landscaping', 'decks']);
+
+function primaryTrade(code, text, companion) {
+  if (code === 'TP') return 'tree';
+  if (code === 'HV' && !companion) return 'hvac';
+  if (code === 'PP' && !companion) return 'plumbing';
+  if (/re-?roof|roof replacement|shingl/i.test(text)) return 'roofing';
+  if (/\bfence\b/i.test(text) && code !== 'PE') return 'fencing';
+  if (code !== 'PE' && /\bdeck\b|porch|pergola/i.test(text) && !/addition|basement/i.test(text)) return 'decks';
+  return null;
+}
+
+/** { key, label, reason } for one permit and one trade. Rule-based: permits rarely say who is running the job. */
+export function hireOdds(p, trade) {
+  const code = p.permit_code;
+  const text = `${p.permit_type || ''} ${p.category || ''} ${p.scope || ''}`;
+  const companion = isCompanion(code, text);
+  const out = (key, reason) => ({ key, label: ODDS[key].label, reason });
+  if (primaryTrade(code, text, companion) === trade) return out('gc', 'This permit is for this exact work, so the owner most likely already has a contractor for it.');
+  if (ALWAYS_SEPARATE.has(trade)) return out('separate', 'Main contractors rarely include this. Owners hire it themselves, usually near the end of the project.');
+  if (OUTDOOR.has(trade)) return out('separate', 'Outdoor work is usually a separate contract from the building work, often bought after construction.');
+  if (code === 'DA') return out('gc', "Commercial or development project: the developer's contractor usually buys this.");
+  if (code === 'HP' || code === 'RP' || NEW_HOME_RE.test(text)) {
+    if (trade === 'windows') return out('separate', 'Builders rarely supply blinds and window coverings; new owners buy them after moving in.');
+    return out('gc', 'New homes are built by a builder with their own trades. Best for upgrades after move-in.');
   }
-  return out.slice(0, 14);
+  if (code === 'PE') {
+    if (trade === 'electrical' || trade === 'plumbing') return out('separate', 'Pool builders usually leave the wiring, bonding and the gas line to the heater to separate licensed trades.');
+    return out('depends', 'Some pool companies include this, many do not. Worth asking.');
+  }
+  if (code === 'HV' && !companion) {
+    if (trade === 'electrical') return out('separate', 'A new heat pump or AC often needs a panel upgrade from a separate electrician.');
+    return out('depends', 'Add-on work after a mechanical upgrade. Owners usually choose this themselves.');
+  }
+  if (code === 'PP' && !companion) {
+    if (trade === 'waterproofing') return out('separate', 'Drain or backwater work means water has been a problem. Waterproofing is a separate job.');
+    return out('depends', 'Follow-on work after plumbing or drainage. Owners usually choose this themselves.');
+  }
+  if (SECOND_UNIT_RE.test(text)) return out('depends', 'Many GTA owners manage basement apartment and garden suite projects themselves and hire each trade directly. Others use one contractor.');
+  if (/addition|storey|story|rebuild|underpin|structural/i.test(text)) return out('gc', 'Additions and structural work usually run through one main contractor who brings their own trades.');
+  return out('depends', 'Smaller renovations: owners often hire trades directly instead of using one contractor.');
 }
 
 export const PROJECT_NOUN = {
@@ -119,7 +173,8 @@ const WHY = {
   PE: {
     default: 'Homeowner is legally required to install a compliant perimeter fence before filling the pool—prime opportunity for fencing, patio interlock, and privacy landscaping.',
     decks: 'Pool decking, a surrounding deck or a pergola is almost always part of a pool project, and it is bought before the yard is finished.',
-    electrical: 'Pools need bonding, GFCI protection and pump and lighting circuits by a licensed electrician. A natural add-on at this stage.',
+    electrical: 'Pools need bonding, GFCI protection and pump and lighting circuits by a licensed electrician. Pool builders usually leave this to a separate electrician.',
+    plumbing: 'A pool heater needs a gas line, and many pools need a water line or drain. Pool builders usually leave this to a licensed plumber or gas fitter.',
     landscaping: 'A new pool means a bare, torn-up backyard. Decking, interlock surrounds, planting and privacy screening are all still undecided—get in before the pool crew leaves.',
     fencing: 'The pool cannot be filled until a compliant enclosure is in place. This homeowner has a hard deadline and needs a fence quote now.',
   },
@@ -293,12 +348,12 @@ export function mailCopy(permit, tradeKey, company, audience = 'property', city 
     ? `Free on-site quote from ${company}`
     : `${company} is working in ${hood} this season`;
   const body = isProp
-    ? `We saw your recent building permit with the City of ${city}. ${company} specializes in ${phrase}, and we would be glad to give you a free, no-obligation quote before your project gets underway.`
+    ? `We saw your recent building permit with the City of ${city}. Whether you're managing the project yourself or have a contractor, check whether your plan covers ${phrase}. If not, ${company} would be glad to give you a free, no-obligation quote.`
     : `${company} is completing ${phrase} projects near you on ${street}. Book a free on-site quote and see why ${hood} homeowners call us first.`;
   const letter = isProp
     ? [
         `Congratulations on your recent building permit application with the City of ${city} (${permit.permit_number}). Projects like yours are exciting, and the details you decide on early make the biggest difference.`,
-        `At ${company}, we specialize in ${phrase}. We work with ${hood} homeowners every season and know the City of ${city} requirements inside and out.`,
+        `At ${company}, we specialize in ${phrase}. Many homeowners hire this work directly, even when a contractor handles the main build. If it isn't already in your contractor's quote, or you're managing the project yourself, we can help. We work with ${hood} homeowners every season and know the City of ${city} requirements inside and out.`,
         `We would welcome the chance to give you a free, no-obligation quote. Bring the voucher below or mention the code when you call, and we will take 15% off your project.`,
       ]
     : [

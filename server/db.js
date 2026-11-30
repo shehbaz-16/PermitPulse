@@ -62,7 +62,7 @@ async function migrateSecondUnits(d) {
 // One-off: trades were split (hvac_electrical → hvac + electrical, plus new trades). Recompute stored permit trades from
 // code + scope text, and rewrite any saved reference to the old key. Guarded by a version flag so it runs once.
 async function migrateTrades(d) {
-  const done = (await d.query(`SELECT 1 FROM app_settings WHERE key='trades_v' AND value='4'::jsonb`)).rows.length;
+  const done = (await d.query(`SELECT 1 FROM app_settings WHERE key='trades_v' AND value='5'::jsonb`)).rows.length;
   if (done) return;
   const { tradesFor, TRADES } = await import('./lib/mapping.js');
   const rows = (await d.query(`SELECT id, permit_code, permit_type, category, scope FROM permits`)).rows;
@@ -79,5 +79,5 @@ async function migrateTrades(d) {
   }
   await d.exec(`DELETE FROM territory_slots WHERE trade='hvac_electrical'`);
   await d.exec(`UPDATE territory_requests SET trade='hvac' WHERE trade='hvac_electrical'`);
-  await d.query(`INSERT INTO app_settings (key, value) VALUES ('trades_v','4'::jsonb) ON CONFLICT (key) DO UPDATE SET value='4'::jsonb`);
+  await d.query(`INSERT INTO app_settings (key, value) VALUES ('trades_v','5'::jsonb) ON CONFLICT (key) DO UPDATE SET value='5'::jsonb`);
 }

@@ -189,6 +189,27 @@ await t('trades: Starter includes 3, others locked, extra trade add-on, new trad
   eq(tradesFor('RP', 'Demolish existing dwelling and construct new house with garage').includes('bins'), true, 'demolition → bins');
   eq(tradesFor('AL', 'Interior renovation: new kitchen, paint and hardwood flooring').some((k) => k === 'kitchen'), true, 'kitchen from text');
   eq(tradesFor('PE', 'New in-ground pool').includes('pool'), true, 'pool → pool service');
+  eq(tradesFor('HV', 'Install new furnace and AC').includes('hvac'), false, 'HVAC permit is not an HVAC lead');
+  eq(tradesFor('HV', 'Install new furnace and AC').includes('electrical'), true, 'HVAC permit → electrician (panel)');
+  eq(tradesFor('PP', 'Backwater valve installation').includes('plumbing'), false, 'plumbing permit is not a plumbing lead');
+  eq(['plumbing', 'electrical', 'hvac'].every((k) => tradesFor('PP', 'Plumbing - Construction of new 2-storey garden suite.').includes(k)), true, 'garden-suite companion permit → all three');
+  eq(['plumbing', 'electrical', 'hvac'].every((k) => tradesFor('AL', 'Proposed basement second unit and walk up').includes(k)), true, 'second unit → all three');
+  eq(tradesFor('PE', 'New in-ground pool').includes('plumbing'), true, 'pool → gas line');
+
+  const { hireOdds } = await import('./lib/mapping.js');
+  const odds = (code, scope, trade) => hireOdds({ permit_code: code, permit_type: '', category: '', scope }, trade).key;
+  eq(odds('PE', 'New in-ground pool', 'fencing'), 'separate', 'pool fence hired separately');
+  eq(odds('PE', 'New in-ground pool', 'electrical'), 'separate', 'pool electrical separate');
+  eq(odds('HP', 'New single family dwelling', 'plumbing'), 'gc', 'new home plumbing is the builder');
+  eq(odds('HP', 'New single family dwelling', 'landscaping'), 'separate', 'new home landscaping separate');
+  eq(odds('AL', 'Proposed basement second unit and walk up', 'electrical'), 'depends', 'second unit may be owner-managed');
+  eq(odds('AL', 'Rear two storey addition', 'drywall'), 'gc', 'addition runs through a GC');
+  eq(odds('HV', 'Install new heat pump', 'electrical'), 'separate', 'heat pump → panel upgrade');
+  eq(odds('TP', 'Remove protected tree', 'tree'), 'gc', 'tree permit already has an arborist');
+  const items = (await j('GET', '/api/permits?sort=best')).d.items;
+  eq(items.every((p) => p.odds && p.odds.label && p.odds.reason), true, 'every card has odds');
+  const ranks = items.map((p) => ({ separate: 0, depends: 1, gc: 2 })[p.odds.key] + (p.odds.mine ? 0 : 3));
+  eq(ranks.every((r, i) => i === 0 || r >= ranks[i - 1]), true, 'best odds sort');
 
   eq((await j('POST', '/api/territory/reserve', { plan: 'starter', trade: 'fencing', trades: ['decks', 'landscaping', 'hvac'], email: 's@b.ca' })).d.outcome, 'starter_subscribed_demo', 'starter');
   let ta = (await j('GET', '/api/meta')).d.tradeAccess;

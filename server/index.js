@@ -8,7 +8,7 @@ import { runSync, borrowRelatedValues } from './sync.js';
 import { buildAlert } from './lib/alerts.js';
 import { extractFacts, llmEnrich, aiEnabled } from './lib/enrich.js';
 import { TRADES, CODES, LEAD_STATUSES, whyLead, priceCampaign, PRICING, tradeLabel, adHook, socialTargeting, SOCIAL_REQUEST_STATUSES, SOCIAL_ACCOUNT_STATUSES,
-  DOORKNOCK_BLOCKED_TRADES, DOORKNOCK_CAUTION_TRADES, SECOND_UNIT_PATTERN } from './lib/mapping.js';
+  DOORKNOCK_BLOCKED_TRADES, DOORKNOCK_CAUTION_TRADES, SECOND_UNIT_PATTERN, ODDS, hireOdds } from './lib/mapping.js';
 import { notifyTeam, sendEmail, alertEmailHtml, emailConfigured } from './lib/notify.js';
 import { billingEnabled, billingMode, createCheckoutSession, getCheckoutSession, verifyWebhookSignature } from './lib/stripe.js';
 import { ADDON_CITY_SLUGS } from './adapters/fixtures.js';
@@ -167,7 +167,20 @@ function buildPermitQuery(q, municipalityId, contractorId, includeDemo = true, a
   return { sql, params };
 }
 
-const withWhy = (p, tradeKey) => ({ ...p, facts: extractFacts(p), why: whyLead(p.permit_code, tradeKey && (p.trades || []).includes(tradeKey) ? tradeKey : (p.trades || [])[0]) });
+// The trade a card is written for: the filtered trade, else the contractor's best-odds followed trade on this permit.
+function leadTrade(p, tradeKey, followed = []) {
+  const trades = p.trades || [];
+  if (tradeKey && tradeKey !== 'all' && trades.includes(tradeKey)) return tradeKey;
+  const mine = followed.filter((t) => trades.includes(t));
+  if (!mine.length) return trades[0];
+  return mine.reduce((best, t) => (ODDS[hireOdds(p, t).key].rank < ODDS[hireOdds(p, best).key].rank ? t : best));
+}
+const withWhy = (p, tradeKey, followed = []) => {
+  const t = leadTrade(p, tradeKey, followed);
+  const mine = Boolean(t) && ((tradeKey && tradeKey !== 'all') || followed.includes(t));
+  return { ...p, facts: extractFacts(p), why: whyLead(p.permit_code, t), odds: t ? { ...hireOdds(p, t), trade: t, mine } : null };
+};
+const oddsRank = (p) => (p.odds ? ODDS[p.odds.key].rank + (p.odds.mine ? 0 : 3) : 9);
 
 // ---------- bootstrap / meta ---------------------------------------------------------------------------------
 app.get('/api/health', wrap(async (_req, res) => {
@@ -235,7 +248,8 @@ app.get('/api/permits', wrap(async (req, res) => {
   const c = await contractor();
   const access = tradeAccess(c);
   const { sql, params } = buildPermitQuery(req.query, city.id, c.id, await showDemo(), access.all ? null : access.trades);
-  const rows = (await db.query(sql, params)).rows.map((p) => withWhy(p, req.query.trade));
+  const rows = (await db.query(sql, params)).rows.map((p) => withWhy(p, req.query.trade, access.trades));
+  if (req.query.sort === 'best') rows.sort((a, b) => oddsRank(a) - oddsRank(b));
   const locked = !access.all && Boolean(req.query.trade) && req.query.trade !== 'all' && !access.trades.includes(req.query.trade);
   res.json({ total: rows.length, items: rows, locked });
 }));
@@ -247,7 +261,7 @@ app.get('/api/permits/:id(\\d+)', wrap(async (req, res) => {
     `SELECT p.*, COALESCE(ls.status,'new') AS lead_status, COALESCE(ls.bookmarked,false) AS bookmarked, COALESCE(ls.notes,'') AS notes
      FROM permits p LEFT JOIN lead_states ls ON ls.permit_id=p.id AND ls.contractor_id=$2 WHERE p.id=$1`, [req.params.id, c.id])).rows[0];
   if (!r) return bad(res, 'Permit not found', 404);
-  res.json(withWhy(r));
+  res.json(withWhy(r, req.query.trade, tradeAccess(c).trades));
 }));
 
 app.post('/api/permits/:id(\\d+)/enrich', wrap(async (req, res) => {
