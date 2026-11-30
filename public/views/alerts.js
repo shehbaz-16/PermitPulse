@@ -24,7 +24,7 @@ function SampleModal({ data, onClose }) {
       <div class="sample-phone">
         <div class="seg seg-sm center-seg"><button class=${tab === 'sms' ? 'on' : ''} onClick=${() => setTab('sms')}>SMS</button><button class=${tab === 'whatsapp' ? 'on' : ''} onClick=${() => setTab('whatsapp')}>WhatsApp</button></div>
         <${Phone} tone=${tab === 'whatsapp' ? 'wa' : 'sms'}>
-          ${tab === 'whatsapp' ? html`<div class="wa-head"><span class="wa-avatar"><${Icon} name="pulse" size=${16} /></span><div><b>PermitPulse Ontario</b><small>Business account</small></div></div>
+          ${tab === 'whatsapp' ? html`<div class="wa-head"><span class="wa-avatar"><${Icon} name="logo" size=${16} /></span><div><b>PermitPulse Ontario</b><small>Business account</small></div></div>
             <div class="wa-body"><div class="wa-bubble"><div class="wa-text">${lines(data.whatsapp).map((l) => html`<div>${l || ' '}</div>`)}</div><span class="wa-time">7:00 AM ✓✓</span></div></div>`
             : html`<div class="sms-head"><b>PermitPulse</b><small>Text Message · Today 7:00 AM</small></div>
             <div class="sms-body"><div class="sms-bubble">${lines(data.sms).map((l) => html`<div>${l || ' '}</div>`)}</div></div>`}
