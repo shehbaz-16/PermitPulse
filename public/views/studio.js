@@ -1,6 +1,6 @@
 import {
   html, useState, useMemo, useApp, api, Icon, Modal, Switch, RadiusDiagram, wait,
-  TRADES, PRICING, priceCampaign, mailCopy, offerLine, fmtCents, NEIGHBOURHOOD_FSA,
+  TRADES, PRICING, priceCampaign, mailCopy, fmtCents, NEIGHBOURHOOD_FSA,
 } from '/lib.js';
 import { BrandPostcard, BrandLetter } from '/views/postcard.js';
 
@@ -65,7 +65,7 @@ export function Studio({ permit, onClose }) {
 
   const piece = format === 'postcard'
     ? html`<${BrandPostcard} brand=${contractor} style=${style} address=${permit.address} fsa=${fsa} cityName=${cityName} copy=${copy}
-        offer=${offerLine(trade, permit.permit_code, cityName)} coupon=${cpn} flipped=${flipped} onFlip=${() => setFlipped(!flipped)} hood=${hood} />`
+        trade=${trade} code=${permit.permit_code} coupon=${cpn} flipped=${flipped} onFlip=${() => setFlipped(!flipped)} hood=${hood} />`
     : html`<${BrandLetter} brand=${contractor} address=${permit.address} fsa=${fsa} cityName=${cityName} copy=${copy} coupon=${cpn} />`;
 
   return html`<${Modal} title=${`Send a postcard · ${permit.address}`} onClose=${onClose} wide flush>

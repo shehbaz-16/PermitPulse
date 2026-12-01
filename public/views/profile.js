@@ -1,4 +1,4 @@
-import { html, useState, useApp, api, Icon, TRADES, offerLine, mailCopy } from '/lib.js';
+import { html, useState, useApp, api, Icon, TRADES, mailCopy } from '/lib.js';
 import { BrandPostcard } from '/views/postcard.js';
 import { MarketingHelpCard } from '/views/marketing.js';
 
@@ -134,7 +134,7 @@ export function ProfileView() {
         <div class="card">
           <div class="panel-title"><h3>Live postcard preview</h3><div class="seg seg-sm"><button type="button" class=${!flipped ? 'on' : ''} onClick=${() => setFlipped(false)}>Front</button><button type="button" class=${flipped ? 'on' : ''} onClick=${() => setFlipped(true)}>Back</button></div></div>
           <${BrandPostcard} brand=${brand} style=${f.postcard_style} address=${SAMPLE.address} fsa="L3R" cityName=${meta.city.name} copy=${copy}
-            offer=${offerLine(f.trade, 'PE', meta.city.name)} coupon="SAVE15" flipped=${flipped} onFlip=${() => setFlipped(!flipped)} hood="Unionville" />
+            trade=${f.trade} code="PE" coupon="SAVE15" flipped=${flipped} onFlip=${() => setFlipped(!flipped)} hood="Unionville" />
           <p class="muted small" style="margin-top:12px">Sample permit. Real postcards use each permit's address and your chosen service.</p>
         </div>
         <div class="card">

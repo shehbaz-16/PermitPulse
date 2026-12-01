@@ -428,6 +428,41 @@ export function priceCampaign({ includeProperty, neighbourHomes }) {
   return { pieces, mail, subtotal: mail, tax, total: mail + tax };
 }
 
+// Short postcard-front headlines: [title, subtitle]. Permit-code overrides first, then the trade default.
+const POSTCARD_HEADLINES = {
+  fencing: { PE: ['Pool going in? Your fence comes first.', 'A compliant pool enclosure, built to look great.'], default: ['A fence you will love coming home to.', 'Privacy, safety and curb appeal, built to code.'] },
+  landscaping: { PE: ['Make the new pool the best spot in the yard.', 'Interlock, planting and privacy, designed around it.'], HP: ['Turn bare dirt into a backyard.', 'Sod, interlock and planting for your new home.'], default: ['Your yard, finished beautifully.', 'Interlock, planting and outdoor living.'] },
+  decks: { PE: ['Poolside decks and pergolas.', 'Designed before the dig, built to last.'], default: ['More summer, right off your kitchen.', 'Custom decks, porches and pergolas.'] },
+  electrical: { PE: ['Your pool needs a licensed electrician.', 'Bonding, pump and lighting circuits, done right.'], HV: ['New heat pump? Check your panel.', 'Panel upgrades by licensed electricians.'], default: ['Power for everything you are adding.', 'Panels, EV chargers and new circuits.'] },
+  plumbing: { PE: ['Heating your new pool?', 'Gas lines and water lines by licensed pros.'], default: ['Plumbing done right the first time.', 'Bathrooms, kitchens, drains and backwater valves.'] },
+  hvac: { default: ['Comfortable in every room, all year.', 'Heat pumps, furnaces and AC for your project.'] },
+  waterproofing: { default: ['Keep the basement dry for good.', 'Foundation waterproofing and drainage.'] },
+  windows: { HP: ['New home? Finish it with the right blinds.', 'Window coverings measured and installed.'], default: ['Brighter rooms, lower bills.', 'Windows, doors and coverings.'] },
+  roofing: { default: ['A roof you never have to think about.', 'Roofing, eavestroughs and soffits.'] },
+  reno: { default: ['Love the space you already have.', 'Basements and interiors, start to finish.'] },
+  general: { default: ['Building more room? We can help.', 'Additions and major renovations.'] },
+  pest: { default: ['Keep pests out of your new space.', 'Prevention before the walls close.'] },
+  tree: { default: ['Tree work, done safely.', 'Removal, stumps and replanting.'] },
+  bins: { default: ['Renovating? Book your bin today.', 'Same-day bins and junk removal.'] },
+  painting: { default: ['The finish everyone notices.', 'Interior and exterior painting.'] },
+  flooring: { default: ['Floors that make the room.', 'Hardwood, vinyl and tile.'] },
+  drywall: { default: ['Smooth walls, quiet rooms.', 'Insulation, drywall and taping.'] },
+  kitchen: { default: ['The kitchen you have been picturing.', 'Kitchens, baths and cabinetry.'] },
+  concrete: { default: ['Steps, walkways and pads that last.', 'Concrete and masonry.'] },
+  siding: { default: ['Give the outside a fresh face.', 'Siding, stucco and exterior finishes.'] },
+  garage: { default: ['A garage door that makes an entrance.', 'New doors and openers.'] },
+  solar: { default: ['Lower bills from your own roof.', 'Solar, heat pumps and energy upgrades.'] },
+  security: { default: ['Know your home is safe.', 'Alarms, cameras and smart locks.'] },
+  pool: { default: ['Enjoy the pool. We will look after it.', 'Openings, closings and weekly care.'] },
+  cleaning: { default: ['Move-in ready, the day the dust settles.', 'Post-construction cleaning.'] },
+  moving: { default: ['Moving in? Let us carry the load.', 'Local movers and storage.'] },
+};
+export function postcardHeadline(tradeKey, code) {
+  const h = POSTCARD_HEADLINES[tradeKey] || POSTCARD_HEADLINES.reno;
+  const [title, sub] = h[code] || h.default;
+  return { title, sub };
+}
+
 // Optional "social media & AI marketing help": a request only. The team follows up by hand; nothing is priced or automated.
 export const MARKETING_SERVICES = [
   { key: 'social_posts', label: 'Social media posts' },
