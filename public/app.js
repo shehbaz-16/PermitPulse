@@ -7,6 +7,7 @@ import { AlertsView } from '/views/alerts.js';
 import { PlansView } from '/views/plans.js';
 import { SyncView } from '/views/sync.js';
 import { ProfileView } from '/views/profile.js';
+import { MarketingView } from '/views/marketing.js';
 
 const ROUTES = [
   { key: 'feed', label: 'Permit Feed', icon: 'feed' },
@@ -15,6 +16,7 @@ const ROUTES = [
   { key: 'alerts', label: 'Daily Alerts', icon: 'bell' },
   { key: 'profile', label: 'Business Profile', icon: 'edit' },
   { key: 'plans', label: 'Plans & Cities', icon: 'target' },
+  { key: 'marketing', label: 'Marketing Help', icon: 'zap', tag: 'Optional' },
   { key: 'sync', label: 'Data & Sync', icon: 'database' },
 ];
 const routeFromHash = () => {
@@ -217,7 +219,7 @@ function App() {
     reloadMeta: () => api.get('/api/meta').then((m) => { setMeta(m); bump(); }).catch(() => {}),
     switchCity: (slug) => { setStudio(null); setDetails(null); setCitySlug(slug); },
   };
-  const View = { feed: FeedView, saved: SavedView, campaigns: CampaignsView, alerts: AlertsView, profile: ProfileView, plans: PlansView, sync: SyncView }[route];
+  const View = { feed: FeedView, saved: SavedView, campaigns: CampaignsView, alerts: AlertsView, profile: ProfileView, plans: PlansView, marketing: MarketingView, sync: SyncView }[route];
 
   return html`<${AppCtx.Provider} value=${ctx}>
     <div class="app">
@@ -235,7 +237,7 @@ function App() {
       <div class="shell">
         <nav class="sidebar" aria-label="Main">
           ${ROUTES.map((r) => html`<a key=${r.key} href=${`#/${r.key}`} class=${`nav-item ${route === r.key ? 'active' : ''}`} title=${r.label}>
-            <${Icon} name=${r.icon} size=${19} /><span class="nav-label">${r.label}</span>
+            <${Icon} name=${r.icon} size=${19} /><span class="nav-label">${r.label}</span>${r.tag ? html`<span class="nav-tag">${r.tag}</span>` : null}
             ${r.key === 'saved' && counts.saved ? html`<span class="nav-count">${counts.saved}</span>` : null}
             ${r.key === 'campaigns' && counts.campaigns ? html`<span class="nav-count">${counts.campaigns}</span>` : null}
           </a>`)}

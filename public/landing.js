@@ -1,4 +1,34 @@
-import { TRADES } from '/shared/mapping.js';
+import { TRADES, MARKETING_SERVICES } from '/shared/mapping.js';
+
+// Optional marketing help request (no sign-up needed).
+const mk = document.getElementById('mk-form');
+if (mk) {
+  const checks = mk.querySelector('.mk-checks');
+  for (const s of MARKETING_SERVICES) {
+    const l = document.createElement('label'); l.className = 'check-line';
+    const i = document.createElement('input'); i.type = 'checkbox'; i.value = s.key;
+    l.append(i, ` ${s.label}`); checks.append(l);
+  }
+  const say = (text, kind) => { const m = mk.querySelector('.form-msg'); m.textContent = text; m.className = `form-msg ${kind}`; };
+  mk.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const contact = mk.elements.contact.value.trim();
+    const services = [...checks.querySelectorAll('input:checked')].map((i) => i.value);
+    if (!mk.elements.company.value.trim()) return say('Enter your company name.', 'err');
+    if (!services.length) return say('Tick at least one thing you would like help with.', 'err');
+    const isEmail = contact.includes('@');
+    const button = mk.querySelector('button'); button.disabled = true;
+    try {
+      const r = await fetch('/api/marketing-request', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ source: 'landing', company: mk.elements.company.value, services, notes: mk.elements.notes.value, contact_method: isEmail ? 'email' : 'phone', contact_value: contact }) });
+      const data = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(data.error || 'Something went wrong. Please try again.');
+      mk.reset();
+      say(`Thanks! We'll ${isEmail ? 'email' : 'call'} you within 1 business day to set up a free 15-minute call.`, 'ok');
+    } catch (err) { say(err.message, 'err'); }
+    finally { button.disabled = false; }
+  });
+}
 
 const form = document.getElementById('early-form');
 const msg = form.querySelector('.form-msg');

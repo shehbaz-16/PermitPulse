@@ -874,20 +874,23 @@ function marketingNote(b) { return b?.marketing === true ? 'Also interested in s
 app.post('/api/marketing-request', wrap(async (req, res) => {
   const db = await getDb();
   const b = req.body || {};
-  const c = await contractor();
+  // From the public landing page the visitor is not a contractor yet, so company + contact come from the form.
+  const landing = b.source === 'landing';
+  const c = landing ? {} : await contractor();
   const services = [...new Set((Array.isArray(b.services) ? b.services : []).map(String))].filter((k) => MARKETING_SERVICES.some((s) => s.key === k));
   if (!services.length) return bad(res, 'Pick at least one thing you would like help with');
+  const company = (landing ? String(b.company || '') : c.company_name).trim().slice(0, 80);
+  if (!company) return bad(res, 'Enter your company name');
   const method = b.contact_method === 'phone' ? 'phone' : 'email';
   const value = String(b.contact_value || (method === 'phone' ? c.phone : c.email) || '').trim().slice(0, 120);
   if (method === 'email' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) return bad(res, 'Enter an email we can reach you at');
   if (method === 'phone' && value.replace(/\D/g, '').length < 10) return bad(res, 'Enter a phone number we can call');
   const notes = String(b.notes || '').trim().slice(0, 1000);
-  const company = c.company_name;
   const row = (await db.query(`INSERT INTO marketing_requests (contractor_id, company, services, notes, contact_method, contact_value, source)
-    VALUES ($1,$2,$3::jsonb,$4,$5,$6,'app') RETURNING *`, [c.id, company, JSON.stringify(services), notes || null, method, value])).rows[0];
+    VALUES ($1,$2,$3::jsonb,$4,$5,$6,$7) RETURNING *`, [c.id || null, company, JSON.stringify(services), notes || null, method, value, landing ? 'landing' : 'app'])).rows[0];
   const notified = await notifyTeam({
-    subject: `Marketing help request: ${company}`,
-    text: [`${company} (${tradeLabel(c.trade)}) would like help with:`, ...services.map((k) => `- ${MARKETING_SERVICES.find((s) => s.key === k).label}`),
+    subject: `Marketing help request: ${company}${landing ? ' (website)' : ''}`,
+    text: [`${company}${c.trade ? ` (${tradeLabel(c.trade)})` : ''} would like help with:`, ...services.map((k) => `- ${MARKETING_SERVICES.find((s) => s.key === k).label}`),
       notes ? `Notes: ${notes}` : null, `Reach them by ${method}: ${value}`, c.website ? `Website: ${c.website}` : null,
       c.instagram_handle ? `Instagram: @${c.instagram_handle}` : null, c.facebook_page ? `Facebook: ${c.facebook_page}` : null,
       '', 'Reply within 1 business day.'].filter((l) => l !== null).join('\n'),

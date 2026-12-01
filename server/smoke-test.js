@@ -76,6 +76,11 @@ await t('social media & AI marketing help: request only', async () => {
   const row = (await (await getDb()).query('SELECT * FROM marketing_requests WHERE id=$1', [r.d.id])).rows[0];
   eq(JSON.stringify(row.services), '["social_posts","ai_content"]', 'unknown services dropped'); eq(row.contact_value, '(905) 555-0142', 'phone from profile');
   eq((await j('GET', '/api/meta')).d.pricing.socialManagementCents, undefined, 'no social pricing');
+  eq((await j('POST', '/api/marketing-request', { source: 'landing', services: ['google'], contact_method: 'email', contact_value: 'v@x.ca' })).s, 400, 'website visitors must give a company');
+  const web = await j('POST', '/api/marketing-request', { source: 'landing', company: 'Brush Co', services: ['social_posts'], contact_method: 'phone', contact_value: '416 555 0199' });
+  eq(web.s, 201, 'website request');
+  const wr = (await (await getDb()).query('SELECT * FROM marketing_requests WHERE id=$1', [web.d.id])).rows[0];
+  eq(wr.source, 'landing', 'source'); eq(wr.contractor_id, null, 'not tied to the demo contractor'); eq(wr.company, 'Brush Co', 'company');
 });
 await t('alerts: validation, save, preview, log', async () => {
   eq((await j('PUT', '/api/alerts/subscription', { email_enabled: true, email: 'nope' })).s, 422, 'invalid');

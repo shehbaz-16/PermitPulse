@@ -175,12 +175,24 @@ a{color:inherit}
 .fine.light{color:var(--slate-400)}
 .early-form{background:#fff;color:var(--ink);border-radius:16px;padding:24px;display:grid;gap:14px}
 .early-form label{display:grid;gap:6px;font-size:14px;font-weight:600}
-.early-form input,.early-form select{font:inherit;font-weight:400;padding:10px 12px;border:1px solid var(--slate-300);border-radius:9px;background:#fff;color:var(--ink);width:100%}
+.early-form input:not([type=checkbox]),.early-form select,.early-form textarea{font:inherit;font-weight:400;padding:10px 12px;border:1px solid var(--slate-300);border-radius:9px;background:#fff;color:var(--ink);width:100%}
 .early-form input:focus,.early-form select:focus{outline:2px solid var(--emerald);outline-offset:1px;border-color:var(--emerald)}
 .form-row{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 .form-msg{font-size:14px;min-height:0}
 .check-line{display:flex!important;flex-direction:row!important;gap:8px;align-items:flex-start;font-size:13.5px;font-weight:500;color:var(--slate-600,#475569);line-height:1.4}
 .check-line input{width:16px;height:16px;margin-top:2px;flex:none;accent-color:var(--emerald)}
+.section-mk{background:linear-gradient(180deg,#FFF7EA,#FFFDF8);border-top:1px solid #F5E1BC;border-bottom:1px solid #F5E1BC}
+.mk-offers{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin:6px 0 26px}
+.mk-card{background:#fff;border:1px solid var(--slate-200);border-top:4px solid var(--amber);border-radius:14px;padding:16px 18px}
+.mk-card b{display:block;font-size:16px;margin-bottom:6px} .mk-card p{margin:0;font-size:14.5px;color:var(--slate-500)}
+.mk-split{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:32px;align-items:start}
+.mk-split h3{font-size:19px;margin:0 0 10px}
+.mk-how{margin:0;padding-left:20px;display:grid;gap:8px;font-size:15px}
+.mk-form{background:#fff;border:1px solid var(--slate-200);border-radius:16px;padding:20px;box-shadow:0 10px 30px rgba(15,23,42,.08)}
+.mk-form-title{font-size:18px}
+.mk-checks{border:0;margin:0;padding:0;display:grid;gap:6px} .mk-checks legend{font-size:14px;font-weight:600;margin-bottom:6px}
+@media (max-width:900px){.mk-offers{grid-template-columns:repeat(2,minmax(0,1fr))}.mk-split{grid-template-columns:1fr}}
+@media (max-width:520px){.mk-offers{grid-template-columns:1fr}}
 .marketing-note{margin-top:10px;font-size:14.5px;background:#fff;border:1px dashed var(--slate-300);border-radius:10px;padding:10px 14px}
 .marketing-note a{font-weight:600;color:var(--emerald-d)}
 .form-msg.ok{color:var(--emerald-d);background:var(--emerald-bg);padding:10px 12px;border-radius:8px}
