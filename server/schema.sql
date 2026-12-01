@@ -182,6 +182,20 @@ CREATE TABLE IF NOT EXISTS qr_scans (
   created_at    TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
+-- "Social media & AI marketing help" requests (from the app or the landing page). Followed up by hand.
+CREATE TABLE IF NOT EXISTS marketing_requests (
+  id             SERIAL PRIMARY KEY,
+  contractor_id  INT REFERENCES contractors(id),
+  company        TEXT,
+  services       JSONB NOT NULL DEFAULT '[]',
+  notes          TEXT,
+  contact_method TEXT,
+  contact_value  TEXT,
+  source         TEXT NOT NULL DEFAULT 'app',
+  notified       TEXT,
+  created_at     TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
 -- Legacy: managed social campaigns were retired. Rows are kept for history; nothing creates new ones.
 CREATE TABLE IF NOT EXISTS social_requests (
   id               SERIAL PRIMARY KEY,

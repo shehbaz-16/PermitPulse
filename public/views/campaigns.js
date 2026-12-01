@@ -1,4 +1,5 @@
 import { html, useState, useEffect, useApp, api, Icon, fmtCents, fmtDateTime } from '/lib.js';
+import { MarketingHelpCard } from '/views/marketing.js';
 
 const PAY = { paid: ['pill-green', 'Paid'], unpaid: ['pill-red', 'Awaiting payment'], demo: ['pill-slate', 'Demo · no charge'] };
 
@@ -23,5 +24,6 @@ export function CampaignsView() {
             <td class="r"><b>${fmtCents(r.total_cents)}</b><small>${r.company_name}</small></td></tr>`)}
         </tbody></table></div>
         <p class="demo-note">Demo mode: printing is simulated. QR scans are real: each postcard's code opens your contact page and counts here.</p>`}
+    <${MarketingHelpCard} />
   </div>`;
 }

@@ -1,5 +1,6 @@
 import { html, useState, useApp, api, Icon, TRADES, offerLine, mailCopy } from '/lib.js';
 import { BrandPostcard } from '/views/postcard.js';
+import { MarketingHelpCard } from '/views/marketing.js';
 
 /** Resize an image file in the browser and return a data: URL small enough to store. */
 function shrink(file, maxSide, type, quality) {
@@ -141,6 +142,7 @@ export function ProfileView() {
           <p class="muted small">Every postcard's QR code opens this page: big buttons to call, text, email, visit your website, read your Google reviews or follow you. Scans are counted per mailing in Sent Campaigns.</p>
           ${contactUrl ? html`<a class="btn btn-ghost btn-sm" href=${`${contactUrl}?t=preview`} target="_blank" rel="noopener"><${Icon} name="send" size=${14} /> Open my contact page</a><p class="muted small"><code>${contactUrl}</code></p>` : html`<p class="muted small">Save your profile to create it.</p>`}
         </div>
+        <${MarketingHelpCard} />
       </div>
     </form>
   </div>`;

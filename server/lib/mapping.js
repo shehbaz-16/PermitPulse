@@ -428,6 +428,15 @@ export function priceCampaign({ includeProperty, neighbourHomes }) {
   return { pieces, mail, subtotal: mail, tax, total: mail + tax };
 }
 
+// Optional "social media & AI marketing help": a request only. The team follows up by hand; nothing is priced or automated.
+export const MARKETING_SERVICES = [
+  { key: 'social_posts', label: 'Social media posts' },
+  { key: 'social_ads', label: 'Social media ads' },
+  { key: 'google', label: 'Google profile and reviews' },
+  { key: 'ai_content', label: 'AI-written content (posts, ad text, website copy)' },
+  { key: 'unsure', label: 'Not sure yet / something else' },
+];
+
 // Postcard looks. Every one is recoloured with the contractor's brand colour and logo.
 export const POSTCARD_STYLES = [
   { key: 'bold', label: 'Bold', hint: 'Big headline on your brand colour' },

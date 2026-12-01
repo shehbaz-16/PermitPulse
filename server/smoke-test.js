@@ -67,6 +67,16 @@ await t('business profile, QR contact page and scan tracking', async () => {
   eq((await fetch(base + '/offer/SAVE15', { redirect: 'manual' })).status, 302, 'old QR links redirect');
   eq((await j('GET', '/api/social-requests')).s === 200, false, 'social queue removed');
 });
+await t('social media & AI marketing help: request only', async () => {
+  eq((await j('POST', '/api/marketing-request', { services: [] })).s, 400, 'needs a service');
+  eq((await j('POST', '/api/marketing-request', { services: ['social_posts'], contact_method: 'email', contact_value: 'nope' })).s, 400, 'needs a reachable contact');
+  const r = await j('POST', '/api/marketing-request', { services: ['social_posts', 'ai_content', 'bogus'], notes: 'We post on Instagram sometimes', contact_method: 'phone' });
+  eq(r.s, 201, 'created from profile phone'); eq(r.d.notified, 'not_configured', 'no email in tests');
+  const { getDb } = await import('./db.js');
+  const row = (await (await getDb()).query('SELECT * FROM marketing_requests WHERE id=$1', [r.d.id])).rows[0];
+  eq(JSON.stringify(row.services), '["social_posts","ai_content"]', 'unknown services dropped'); eq(row.contact_value, '(905) 555-0142', 'phone from profile');
+  eq((await j('GET', '/api/meta')).d.pricing.socialManagementCents, undefined, 'no social pricing');
+});
 await t('alerts: validation, save, preview, log', async () => {
   eq((await j('PUT', '/api/alerts/subscription', { email_enabled: true, email: 'nope' })).s, 422, 'invalid');
   eq((await j('PUT', '/api/alerts/subscription', { email_enabled: true, email: 'a@b.ca', sms_enabled: true, sms_phone: '9055550142', trades: ['fencing'] })).s, 200, 'save');
@@ -249,8 +259,11 @@ await t('email: sign-ups notify the team, test-mode override, sample alert email
   const mock = http.createServer((req, res) => { let b = ''; req.on('data', (c) => (b += c)); req.on('end', () => { sent.push(JSON.parse(b)); res.setHeader('Content-Type', 'application/json'); res.end('{"id":"e1"}'); }); });
   await new Promise((r) => mock.listen(0, r));
   Object.assign(process.env, { RESEND_API_KEY: 're_test', RESEND_BASE_URL: `http://localhost:${mock.address().port}`, NOTIFY_EMAIL: 'owner@example.ca', EMAIL_OVERRIDE_TO: 'owner@example.ca' });
-  eq((await j('POST', '/api/waitlist', { city_slug: 'aurora', trade: 'painting', company: 'Brush Co', email: 'b@c.ca' })).s, 201, 'waitlist');
+  eq((await j('POST', '/api/waitlist', { city_slug: 'aurora', trade: 'painting', company: 'Brush Co', email: 'b@c.ca', marketing: true })).s, 201, 'waitlist');
   eq(sent.at(-1).to[0], 'owner@example.ca', 'team notified'); eq(sent.at(-1).subject.includes('Waitlist sign-up: Brush Co'), true, 'subject');
+  eq(sent.at(-1).text.includes('social media & AI marketing help'), true, 'marketing interest flagged');
+  eq((await j('POST', '/api/marketing-request', { services: ['google'], contact_method: 'email', contact_value: 'k@c.ca' })).s, 201, 'marketing request');
+  eq(sent.at(-1).subject.startsWith('Marketing help request:') && sent.at(-1).text.includes('Google profile and reviews'), true, 'marketing request emailed');
   await j('PUT', '/api/alerts/subscription', { email_enabled: true, email: 'contractor@example.ca', sms_enabled: false, wa_enabled: false, trades: ['fencing'], neighbourhoods: [], frequency: 'daily_7am' });
   const pv = await j('POST', '/api/alerts/preview', {});
   eq(pv.d.emailStatus, 'emailed', 'sample alert emailed');

@@ -29,9 +29,10 @@ form.addEventListener('submit', async (e) => {
   const kind = /\(live\)/.test(select.options[select.selectedIndex].text) ? 'live'
     : /\(add-on\)/.test(select.options[select.selectedIndex].text) ? 'addon' : 'waitlist';
   const url = { live: `/api/territory/reserve?city=${city}`, addon: '/api/cities/addon', waitlist: '/api/waitlist' }[kind];
+  const marketing = Boolean(f.marketing?.checked);
   const body = kind === 'live'
-    ? { plan: 'starter', trade: f.trade.value, company, email }
-    : { city_slug: city, trade: f.trade.value, company, email };
+    ? { plan: 'starter', trade: f.trade.value, company, email, marketing }
+    : { city_slug: city, trade: f.trade.value, company, email, marketing };
 
   const button = form.querySelector('button');
   button.disabled = true;

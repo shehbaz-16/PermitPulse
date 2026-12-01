@@ -10,7 +10,7 @@ import { buildAlert } from './lib/alerts.js';
 import { extractFacts, llmEnrich, aiEnabled } from './lib/enrich.js';
 import { geoEnabled, geocode, nearestIntersection } from './lib/geo.js';
 import { TRADES, CODES, LEAD_STATUSES, whyLead, priceCampaign, PRICING, tradeLabel, POSTCARD_STYLES,
-  DOORKNOCK_BLOCKED_TRADES, DOORKNOCK_CAUTION_TRADES, SECOND_UNIT_PATTERN, ODDS, hireOdds, PRE_ISSUE_STATUSES, PERMIT_STATUSES } from './lib/mapping.js';
+  DOORKNOCK_BLOCKED_TRADES, DOORKNOCK_CAUTION_TRADES, SECOND_UNIT_PATTERN, MARKETING_SERVICES, ODDS, hireOdds, PRE_ISSUE_STATUSES, PERMIT_STATUSES } from './lib/mapping.js';
 import { notifyTeam, sendEmail, alertEmailHtml, emailConfigured } from './lib/notify.js';
 import { billingEnabled, billingMode, createCheckoutSession, getCheckoutSession, verifyWebhookSignature } from './lib/stripe.js';
 import { ADDON_CITY_SLUGS } from './adapters/fixtures.js';
@@ -823,7 +823,7 @@ app.post('/api/territory/reserve', wrap(async (req, res) => {
     subject: `New ${PRICING.plans[b.plan].name} sign-up: ${String(b.company || 'Unnamed company').slice(0, 80)} · ${city.name}`,
     text: [`Company: ${b.company || '(not given)'}`, `Email: ${String(b.email).trim()}`, `Plan: ${PRICING.plans[b.plan].name}`,
       `City: ${city.name}`, `Services: ${followed.map(tradeLabel).join(', ')}`, hoods.length ? `Neighbourhoods: ${hoods.join(', ')}` : null,
-      `Outcome: ${outcome.replace(/_/g, ' ')}`].filter(Boolean).join('\n'),
+      `Outcome: ${outcome.replace(/_/g, ' ')}`, marketingNote(b)].filter(Boolean).join('\n'),
   });
   const granted = outcome === 'starter_subscribed_demo' || outcome === 'pro_territory_reserved';
   if (granted && !billingEnabled()) { // demo mode: activate the plan immediately; with Stripe it activates after payment
@@ -846,7 +846,7 @@ app.post('/api/waitlist', wrap(async (req, res) => {
   const position = (await db.query(`SELECT count(*)::int AS n FROM territory_requests WHERE municipality_id=$1 AND kind='waitlist' AND trade=$2`, [city.id, b.trade])).rows[0].n;
   await notifyTeam({
     subject: `Waitlist sign-up: ${String(b.company || 'Unnamed company').slice(0, 80)} · ${city.name}`,
-    text: `Company: ${b.company || '(not given)'}\nEmail: ${String(b.email).trim()}\nCity: ${city.name}\nService: ${tradeLabel(b.trade)}\nPosition: #${position}`,
+    text: `Company: ${b.company || '(not given)'}\nEmail: ${String(b.email).trim()}\nCity: ${city.name}\nService: ${tradeLabel(b.trade)}\nPosition: #${position}${marketingNote(b) ? `\n${marketingNote(b)}` : ''}`,
   });
   res.status(201).json({ ok: true, city: city.name, position });
 }));
@@ -863,9 +863,37 @@ app.post('/api/cities/addon', wrap(async (req, res) => {
     [city.id, trade, String(b.company || '').slice(0, 80), String(b.email).trim()]);
   await notifyTeam({
     subject: `Add-on city request: ${city.name} · ${String(b.company || 'Unnamed company').slice(0, 80)}`,
-    text: `Company: ${b.company || '(not given)'}\nEmail: ${String(b.email).trim()}\nCity: ${city.name} ($${PRICING.extraCityCents / 100}/month)\nService: ${trade ? tradeLabel(trade) : '(not given)'}`,
+    text: `Company: ${b.company || '(not given)'}\nEmail: ${String(b.email).trim()}\nCity: ${city.name} ($${PRICING.extraCityCents / 100}/month)\nService: ${trade ? tradeLabel(trade) : '(not given)'}${marketingNote(b) ? `\n${marketingNote(b)}` : ''}`,
   });
   res.status(201).json({ ok: true, city: city.name, monthlyCents: PRICING.extraCityCents });
+}));
+
+// ---------- optional social media & AI marketing help (request only, followed up by hand) ----------------------
+function marketingNote(b) { return b?.marketing === true ? 'Also interested in social media & AI marketing help: follow up.' : null; }
+
+app.post('/api/marketing-request', wrap(async (req, res) => {
+  const db = await getDb();
+  const b = req.body || {};
+  const c = await contractor();
+  const services = [...new Set((Array.isArray(b.services) ? b.services : []).map(String))].filter((k) => MARKETING_SERVICES.some((s) => s.key === k));
+  if (!services.length) return bad(res, 'Pick at least one thing you would like help with');
+  const method = b.contact_method === 'phone' ? 'phone' : 'email';
+  const value = String(b.contact_value || (method === 'phone' ? c.phone : c.email) || '').trim().slice(0, 120);
+  if (method === 'email' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) return bad(res, 'Enter an email we can reach you at');
+  if (method === 'phone' && value.replace(/\D/g, '').length < 10) return bad(res, 'Enter a phone number we can call');
+  const notes = String(b.notes || '').trim().slice(0, 1000);
+  const company = c.company_name;
+  const row = (await db.query(`INSERT INTO marketing_requests (contractor_id, company, services, notes, contact_method, contact_value, source)
+    VALUES ($1,$2,$3::jsonb,$4,$5,$6,'app') RETURNING *`, [c.id, company, JSON.stringify(services), notes || null, method, value])).rows[0];
+  const notified = await notifyTeam({
+    subject: `Marketing help request: ${company}`,
+    text: [`${company} (${tradeLabel(c.trade)}) would like help with:`, ...services.map((k) => `- ${MARKETING_SERVICES.find((s) => s.key === k).label}`),
+      notes ? `Notes: ${notes}` : null, `Reach them by ${method}: ${value}`, c.website ? `Website: ${c.website}` : null,
+      c.instagram_handle ? `Instagram: @${c.instagram_handle}` : null, c.facebook_page ? `Facebook: ${c.facebook_page}` : null,
+      '', 'Reply within 1 business day.'].filter((l) => l !== null).join('\n'),
+  });
+  await db.query('UPDATE marketing_requests SET notified=$2 WHERE id=$1', [row.id, notified]);
+  res.status(201).json({ ok: true, id: row.id, notified });
 }));
 
 // ---------- sync ---------------------------------------------------------------------------------------------
