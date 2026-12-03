@@ -148,17 +148,18 @@ export function ExportBar({ total, selected, onClearSel, onSelectAll, filters })
 }
 
 export function FeedView() {
-  const { meta, tick, openDetails, openTradeAddon } = useApp();
+  const { meta, tick, openDetails, openTradeAddon, openAddon } = useApp();
   const [f, setF] = useState(DEFAULT_FILTERS);
   const set = (patch) => setF((x) => ({ ...x, ...patch }));
   const dq = useDebounced(f.q, 250);
   const [items, setItems] = useState([]);
   const [lockedTrade, setLockedTrade] = useState(false);
+  const [lockedCity, setLockedCity] = useState(false);
   const [loading, setLoading] = useState(true);
   const [stats, setStats] = useState(null);
   const [sel, setSel] = useState(new Set());
   const [view, setView] = useLocalState('pp.feed.view', 'list');
-  const activeCities = meta.cities.filter((c) => c.status === 'active');
+  const activeCities = meta.cities.filter((c) => c.status === 'active' && meta.cityAccess.allowed.includes(c.city_slug));
   const picked = f.cities || [meta.city.slug];
   const multiCity = picked.length > 1 || picked[0] !== meta.city.slug;
   const toggleCity = (slug) => {
@@ -174,7 +175,7 @@ export function FeedView() {
   useEffect(() => {
     let live = true;
     setLoading(true);
-    api.get(`/api/permits${qs(query)}`).then((r) => { if (live) { setItems(r.items); setLockedTrade(Boolean(r.locked)); setLoading(false); } }).catch(() => live && setLoading(false));
+    api.get(`/api/permits${qs(query)}`).then((r) => { if (live) { setItems(r.items); setLockedTrade(Boolean(r.locked)); setLockedCity(Boolean(r.lockedCity)); setLoading(false); } }).catch(() => live && setLoading(false));
     return () => { live = false; };
   }, [query]);
 
@@ -190,7 +191,8 @@ export function FeedView() {
       ${picked.length < activeCities.length ? html`<button class="chip-btn" onClick=${() => set({ cities: activeCities.map((c) => c.city_slug), neighbourhood: 'all' })}>All cities</button>` : null}</div>`}
     <${Filters} f=${f} set=${set} meta=${meta} multiCity=${multiCity} onClear=${() => setF(DEFAULT_FILTERS)} />
     <${ExportBar} total=${items.length} selected=${sel} filters=${query} onClearSel=${() => setSel(new Set())} onSelectAll=${() => setSel(new Set(items.map((i) => i.id)))} />
-    ${lockedTrade ? html`<div class="empty"><${Icon} name="lock" size=${28} /><h3>${tradeLabel(f.trade)} isn't on your plan</h3><p class="muted">Add it for $${PRICING.extraTradeCents / 100}/month, or switch to Pro for every service.</p><button class="btn btn-amber" onClick=${() => openTradeAddon(f.trade)}>Add ${tradeLabel(f.trade)}</button></div>`
+    ${lockedCity ? html`<div class="empty"><${Icon} name="lock" size=${28} /><h3>${meta.city.name} isn't on your plan</h3><p class="muted">Your plan includes ${PRICING.includedCities} cities. Add ${meta.city.name} for ${fmtCents(meta.cities.find((c) => c.city_slug === meta.city.slug)?.priceCents || 0).replace('.00', '')}/month, or swap it in for one of your included cities in Plans & Cities.</p><button class="btn btn-amber" onClick=${() => openAddon(meta.cities.find((c) => c.city_slug === meta.city.slug))}>Add ${meta.city.name}</button></div>`
+      : lockedTrade ? html`<div class="empty"><${Icon} name="lock" size=${28} /><h3>${tradeLabel(f.trade)} isn't on your plan</h3><p class="muted">Add it for $${PRICING.extraTradeCents / 100}/month, or switch to Pro for every service.</p><button class="btn btn-amber" onClick=${() => openTradeAddon(f.trade)}>Add ${tradeLabel(f.trade)}</button></div>`
       : loading && !items.length ? html`<div class="empty"><div class="spinner"></div></div>`
       : !items.length ? html`<div class="empty"><${Icon} name="search" size=${28} /><h3>No permits match these filters</h3><p class="muted">Try clearing a filter or widening the date range.</p><button class="btn btn-ghost" onClick=${() => setF(DEFAULT_FILTERS)}>Clear filters</button></div>`
       : view === 'map' ? html`<${MapView} items=${items} />`

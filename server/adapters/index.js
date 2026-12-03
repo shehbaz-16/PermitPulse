@@ -10,11 +10,11 @@ import { arcgisAdapter } from './arcgisAdapter.js';
 import { eplanAdapter } from './eplanAdapter.js';
 import { builddataAdapter, makeBuilddataAdapter } from './builddataAdapter.js';
 import { torontoOpenAdapter } from './torontoOpenAdapter.js';
+import { MUNICIPALITIES, BUILDDATA_SLUG } from './fixtures.js';
 
-export const ADAPTERS = {
-  markham: [builddataAdapter, arcgisAdapter, eplanAdapter, seedAdapter],
-  toronto: [makeBuilddataAdapter('toronto', 'Toronto'), torontoOpenAdapter],
-  vaughan: [makeBuilddataAdapter('vaughan', 'Vaughan')],
-};
+const live = MUNICIPALITIES.filter((m) => m.status === 'active');
+export const ADAPTERS = Object.fromEntries(live.map((m) => [m.slug, [makeBuilddataAdapter(BUILDDATA_SLUG[m.slug] || m.slug, m.name)]]));
+ADAPTERS.markham = [builddataAdapter, arcgisAdapter, eplanAdapter, seedAdapter];
+ADAPTERS.toronto.push(torontoOpenAdapter);
 
 export const adaptersFor = (slug) => ADAPTERS[slug] || [];

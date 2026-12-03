@@ -9,11 +9,13 @@ import { runSync, borrowRelatedValues } from './sync.js';
 import { buildAlert } from './lib/alerts.js';
 import { extractFacts, llmEnrich, aiEnabled } from './lib/enrich.js';
 import { geoEnabled, geocode, nearestIntersection } from './lib/geo.js';
-import { TRADES, CODES, LEAD_STATUSES, whyLead, priceCampaign, PRICING, tradeLabel, POSTCARD_STYLES,
+import { TRADES, CODES, LEAD_STATUSES, whyLead, priceCampaign, PRICING, tradeLabel, POSTCARD_STYLES, CITY_TIERS, cityPriceCents,
   DOORKNOCK_BLOCKED_TRADES, DOORKNOCK_CAUTION_TRADES, SECOND_UNIT_PATTERN, MARKETING_SERVICES, ODDS, hireOdds, PRE_ISSUE_STATUSES, PERMIT_STATUSES } from './lib/mapping.js';
 import { notifyTeam, sendEmail, alertEmailHtml, emailConfigured } from './lib/notify.js';
 import { billingEnabled, billingMode, createCheckoutSession, getCheckoutSession, verifyWebhookSignature } from './lib/stripe.js';
-import { ADDON_CITY_SLUGS } from './adapters/fixtures.js';
+import { LIVE_CITY_SLUGS, DEFAULT_INCLUDED_CITIES } from './adapters/fixtures.js';
+import { syncMunicipalities } from './seed.js';
+import { adaptersFor } from './adapters/index.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(__dirname, '..');
@@ -77,6 +79,12 @@ async function applyPaidSession(session) {
       [Number(m.contractor_id), m.trade])).rows[0];
     return { applied: true, kind: 'trade_addon', trade: m.trade, already: !row };
   }
+  if (m.kind === 'city_addon' && (m.city === '*' || LIVE_CITY_SLUGS.includes(m.city))) {
+    const row = (await db.query(
+      `UPDATE contractors SET extra_cities = CASE WHEN $2 = '*' THEN '["*"]'::jsonb ELSE extra_cities || to_jsonb($2::text) END
+       WHERE id=$1 AND NOT (extra_cities ? $2) AND NOT (extra_cities ? '*') RETURNING id`, [Number(m.contractor_id), m.city])).rows[0];
+    return { applied: true, kind: 'city_addon', city: m.city, already: !row };
+  }
   return { applied: false, reason: 'unknown session' };
 }
 
@@ -108,6 +116,18 @@ async function showDemo() {
 }
 
 /** Which trades a contractor may see. Starter: chosen trades up to the plan limit + paid add-ons. Pro / no plan: all. */
+/** Cities a contractor can open: any 3 included picks + paid extras (["*"] = every city). Free trial / no plan = every city. */
+function cityAccess(c) {
+  const valid = (s) => LIVE_CITY_SLUGS.includes(s);
+  const picked = [...new Set((Array.isArray(c.cities) ? c.cities : []).filter(valid))].slice(0, PRICING.includedCities);
+  const included = picked.length ? picked : DEFAULT_INCLUDED_CITIES;
+  const extras = (Array.isArray(c.extra_cities) ? c.extra_cities : []).filter((s) => s === '*' || valid(s));
+  const unlimited = extras.includes('*');
+  if (c.plan_status !== 'active') return { trial: true, all: true, included, extras, allowed: LIVE_CITY_SLUGS, limit: PRICING.includedCities };
+  const allowed = unlimited ? LIVE_CITY_SLUGS : [...new Set([...included, ...extras])];
+  return { trial: false, all: unlimited, included, extras, allowed, limit: PRICING.includedCities };
+}
+
 function tradeAccess(c) {
   const included = PRICING.includedTrades[c.plan];
   const extra = c.extra_trades || 0;
@@ -119,12 +139,13 @@ function tradeAccess(c) {
 }
 
 // Cities a feed request covers: ?cities=markham,toronto (active cities only), else the current city.
-async function scopeIds(req, city) {
-  const slugs = String(req.query.cities || '').split(',').map((s) => s.trim()).filter(Boolean);
-  if (!slugs.length) return [city.id];
+// Limited to the contractor's cities; an empty list means the requested city is not on their plan.
+async function scopeIds(req, city, allowed = LIVE_CITY_SLUGS) {
+  const asked = String(req.query.cities || '').split(',').map((s) => s.trim()).filter(Boolean);
+  const slugs = (asked.length ? asked : [city.city_slug]).filter((s) => allowed.includes(s));
+  if (!slugs.length) return [];
   const db = await getDb();
-  const ids = (await db.query(`SELECT id FROM municipalities WHERE city_slug = ANY($1) AND status = 'active'`, [slugs])).rows.map((r) => r.id);
-  return ids.length ? ids : [city.id];
+  return (await db.query(`SELECT id FROM municipalities WHERE city_slug = ANY($1) AND status = 'active'`, [slugs])).rows.map((r) => r.id);
 }
 
 function buildPermitQuery(q, municipalityId, contractorId, includeDemo = true, allowedTrades = null) {
@@ -204,8 +225,8 @@ app.get('/api/meta', wrap(async (req, res) => {
   const db = await getDb();
   const city = await cityOf(req);
   if (!city) return bad(res, 'Unknown city', 404);
-  const cities = (await db.query('SELECT city_slug, name, province, status FROM municipalities ORDER BY sort_order')).rows
-    .map((c) => ({ ...c, addon: c.status !== 'active' && ADDON_CITY_SLUGS.has(c.city_slug) }));
+  const cities = (await db.query(`SELECT city_slug, name, province, status, tier, updates FROM municipalities WHERE status <> 'retired' ORDER BY sort_order`)).rows
+    .map((c) => ({ ...c, priceCents: c.status === 'active' ? cityPriceCents(c.tier) : null }));
   const demoOn = await showDemo();
   const curated = (await db.query('SELECT name, slug, adjacent FROM neighbourhoods WHERE municipality_id=$1 ORDER BY name', [city.id])).rows;
   const derived = (await db.query(
@@ -221,7 +242,7 @@ app.get('/api/meta', wrap(async (req, res) => {
     cities, neighbourhoods: hoods, statuses, permitStatuses: PERMIT_STATUSES, trades: TRADES, codes: CODES, leadStatuses: LEAD_STATUSES,
     showDemo: demoOn, aiEnabled: aiEnabled(),
     billing: { enabled: billingEnabled(), mode: billingEnabled() ? billingMode() : null },
-    tradeAccess: tradeAccess(await contractor()),
+    tradeAccess: tradeAccess(await contractor()), cityAccess: cityAccess(await contractor()), cityTiers: CITY_TIERS,
     pricing: PRICING, postcardStyles: POSTCARD_STYLES, demoKpis: kpi || { permitsThisWeek: 42, projectValue: 4800000 },
     contractor: publicContractor(await contractor()), database: db.kind,
   });
@@ -250,14 +271,15 @@ app.get('/api/permits', wrap(async (req, res) => {
   if (!city) return bad(res, 'Unknown city', 404);
   const c = await contractor();
   const access = tradeAccess(c);
-  const { sql, params } = buildPermitQuery(req.query, await scopeIds(req, city), c.id, await showDemo(), access.all ? null : access.trades);
+  const { sql, params } = buildPermitQuery(req.query, await scopeIds(req, city, cityAccess(c).allowed), c.id, await showDemo(), access.all ? null : access.trades);
   let rows = (await db.query(sql, params)).rows.map((p) => withWhy(p, req.query.trade, access.trades));
   const odds = String(req.query.odds || '');
   if (ODDS[odds]) rows = rows.filter((p) => p.odds?.key === odds);
   else if (odds === 'hide_gc') rows = rows.filter((p) => p.odds?.key !== 'gc');
   if (req.query.sort === 'best') rows.sort((a, b) => oddsRank(a) - oddsRank(b));
   const locked = !access.all && Boolean(req.query.trade) && req.query.trade !== 'all' && !access.trades.includes(req.query.trade);
-  res.json({ total: rows.length, items: rows, locked });
+  const lockedCity = !cityAccess(c).allowed.includes(city.city_slug) && !req.query.cities;
+  res.json({ total: rows.length, items: rows, locked, lockedCity });
 }));
 
 app.get('/api/permits/:id(\\d+)', wrap(async (req, res) => {
@@ -322,7 +344,7 @@ app.get('/api/permits.csv', wrap(async (req, res) => {
   if (!city) return bad(res, 'Unknown city', 404);
   const c = await contractor();
   const access = tradeAccess(c);
-  const { sql, params } = buildPermitQuery(req.query, await scopeIds(req, city), c.id, await showDemo(), access.all ? null : access.trades);
+  const { sql, params } = buildPermitQuery(req.query, await scopeIds(req, city, cityAccess(c).allowed), c.id, await showDemo(), access.all ? null : access.trades);
   const rows = (await db.query(sql, params)).rows;
   const head = ['permit_number', 'permit_code', 'permit_type', 'category', 'status', 'lead_status', 'filed_date', 'issue_date',
     'unit', 'street_number', 'street_name', 'municipality', 'province', 'postal_area_fsa', 'neighbourhood',
@@ -599,7 +621,7 @@ app.get('/api/route-sheet', wrap(async (req, res) => {
   if (!city) return bad(res, 'Unknown city', 404);
   const c = await contractor();
   const access = tradeAccess(c);
-  const { sql, params } = buildPermitQuery({ ...req.query, sort: 'newest' }, await scopeIds(req, city), c.id, await showDemo(), access.all ? null : access.trades);
+  const { sql, params } = buildPermitQuery({ ...req.query, sort: 'newest' }, await scopeIds(req, city, cityAccess(c).allowed), c.id, await showDemo(), access.all ? null : access.trades);
   const rows = (await db.query(sql, params)).rows.slice(0, 200)
     .sort((a, b) => a.street_name.localeCompare(b.street_name) || (parseInt(a.street_number, 10) || 0) - (parseInt(b.street_number, 10) || 0));
   const trade = TRADES.some((t) => t.key === req.query.trade) ? req.query.trade : c.trade;
@@ -807,7 +829,10 @@ app.post('/api/territory/reserve', wrap(async (req, res) => {
   const hoods = (Array.isArray(b.neighbourhoods) ? b.neighbourhoods : []).map(String).slice(0, 3);
   const followed = [...new Set([b.trade, ...(Array.isArray(b.trades) ? b.trades : [])].map(String))]
     .filter((k) => TRADES.some((t) => t.key === k)).slice(0, PRICING.includedTrades[b.plan] || TRADES.length);
-  await db.query(`UPDATE contractors SET trades=$1::jsonb WHERE id=(SELECT id FROM contractors ORDER BY id LIMIT 1)`, [JSON.stringify(followed)]);
+  const asked = (Array.isArray(b.cities) ? b.cities : []).map(String).filter((s) => LIVE_CITY_SLUGS.includes(s));
+  const picks = [...new Set([...asked, city.city_slug, ...DEFAULT_INCLUDED_CITIES])].filter((s) => LIVE_CITY_SLUGS.includes(s)).slice(0, PRICING.includedCities);
+  await db.query(`UPDATE contractors SET trades=$1::jsonb, cities = CASE WHEN $3 OR jsonb_array_length(cities) = 0 THEN $2::jsonb ELSE cities END
+    WHERE id=(SELECT id FROM contractors ORDER BY id LIMIT 1)`, [JSON.stringify(followed), JSON.stringify(picks), asked.length > 0]);
   if (b.plan === 'pro' && !hoods.length) return bad(res, 'Pick up to 3 neighbourhoods');
   let outcome = 'starter_subscribed_demo';
   if (b.plan === 'pro') {
@@ -851,21 +876,47 @@ app.post('/api/waitlist', wrap(async (req, res) => {
   res.status(201).json({ ok: true, city: city.name, position });
 }));
 
+// ---------- cities: pick 3 included, pay per extra city (priced by tier), or every city ---------------------------
+app.put('/api/contractor/cities', wrap(async (req, res) => {
+  const db = await getDb();
+  const c = await contractor();
+  const cities = [...new Set((Array.isArray(req.body?.cities) ? req.body.cities : []).map(String))].filter((s) => LIVE_CITY_SLUGS.includes(s));
+  if (!cities.length) return bad(res, 'Pick at least one city');
+  if (cities.length > PRICING.includedCities) return bad(res, `Your plan includes ${PRICING.includedCities} cities. Add more as paid extras.`, 402);
+  const row = (await db.query('UPDATE contractors SET cities=$2::jsonb WHERE id=$1 RETURNING *', [c.id, JSON.stringify(cities)])).rows[0];
+  res.json({ contractor: publicContractor(row), cityAccess: cityAccess(row) });
+}));
+
 app.post('/api/cities/addon', wrap(async (req, res) => {
   const db = await getDb();
   const b = req.body || {};
-  const city = (await db.query('SELECT * FROM municipalities WHERE city_slug=$1', [b.city_slug])).rows[0];
-  if (!city || !ADDON_CITY_SLUGS.has(city.city_slug)) return bad(res, 'This city is not available as an add-on', 404);
-  if (!emailOk(b.email)) return bad(res, 'Enter a valid email');
-  const trade = TRADES.some((t) => t.key === b.trade) ? b.trade : null;
-  await db.query(
-    `INSERT INTO territory_requests (municipality_id, kind, plan, trade, company_name, email, outcome) VALUES ($1,'plan','city_addon',$2,$3,$4,'city_addon_requested_demo')`,
-    [city.id, trade, String(b.company || '').slice(0, 80), String(b.email).trim()]);
-  await notifyTeam({
-    subject: `Add-on city request: ${city.name} · ${String(b.company || 'Unnamed company').slice(0, 80)}`,
-    text: `Company: ${b.company || '(not given)'}\nEmail: ${String(b.email).trim()}\nCity: ${city.name} ($${PRICING.extraCityCents / 100}/month)\nService: ${trade ? tradeLabel(trade) : '(not given)'}${marketingNote(b) ? `\n${marketingNote(b)}` : ''}`,
+  const c = await contractor();
+  const all = b.city_slug === '*';
+  const city = all ? null : (await db.query(`SELECT * FROM municipalities WHERE city_slug=$1 AND status='active'`, [b.city_slug])).rows[0];
+  if (!all && !city) return bad(res, 'This city is not available', 404);
+  const access = cityAccess(c);
+  if (access.trial) return bad(res, 'Every city is open during your free trial. Pick a plan first, then add extra cities.');
+  if (access.all) return bad(res, 'Your plan already includes every city');
+  if (!all && access.allowed.includes(city.city_slug)) return bad(res, 'This city is already on your plan');
+  const amount = all ? PRICING.unlimitedCitiesCents : cityPriceCents(city.tier);
+  const label = all ? 'Every Ontario city' : `Extra city: ${city.name}`;
+  await notifyTeam({ subject: `City add-on: ${label} · ${c.company_name}`, text: `${c.company_name} added ${label} ($${amount / 100}/month).` });
+  if (!billingEnabled()) {
+    const extras = all ? ['*'] : [...access.extras.filter((s) => s !== '*'), city.city_slug];
+    const row = (await db.query('UPDATE contractors SET extra_cities=$2::jsonb WHERE id=$1 RETURNING *', [c.id, JSON.stringify(extras)])).rows[0];
+    return res.json({ demo: true, cityAccess: cityAccess(row) });
+  }
+  const recurring = (name, cents_) => ({ quantity: 1, price_data: { currency: 'cad', unit_amount: Math.round(cents_), recurring: { interval: 'month' }, product_data: { name } } });
+  const meta = { kind: 'city_addon', city: all ? '*' : city.city_slug, contractor_id: String(c.id) };
+  const session = await createCheckoutSession({
+    mode: 'subscription',
+    line_items: [recurring(label, amount), recurring('HST (13%)', amount * PRICING.hstRate)],
+    customer_email: c.email || undefined,
+    metadata: meta, subscription_data: { metadata: meta },
+    success_url: `${appUrl(req)}/app?checkout=success&session_id={CHECKOUT_SESSION_ID}#/plans`,
+    cancel_url: `${appUrl(req)}/app?checkout=cancelled#/plans`,
   });
-  res.status(201).json({ ok: true, city: city.name, monthlyCents: PRICING.extraCityCents });
+  res.json({ url: session.url });
 }));
 
 // ---------- optional social media & AI marketing help (request only, followed up by hand) ----------------------
@@ -919,7 +970,10 @@ app.post('/api/sync/all', wrap(async (_req, res) => {
   const db = await getDb();
   const cities = (await db.query(`SELECT city_slug FROM municipalities WHERE status='active' ORDER BY sort_order`)).rows;
   const results = {};
-  for (const c of cities) results[c.city_slug] = await runSync({ citySlug: c.city_slug, sourceKey: 'builddata' });
+  for (const c of cities) {
+    results[c.city_slug] = await runSync({ citySlug: c.city_slug, sourceKey: 'builddata' });
+    if (adaptersFor(c.city_slug).some((a) => a.key === 'toronto_open')) results[c.city_slug].push(...await runSync({ citySlug: c.city_slug, sourceKey: 'toronto_open' }));
+  }
   res.json({ results });
 }));
 
@@ -951,6 +1005,7 @@ app.use((err, _req, res, _next) => {
 
 export async function start(port = Number(process.env.PORT || 3000)) {
   const db = await migrate();
+  await syncMunicipalities(db);
   const has = (await db.query('SELECT count(*)::int AS n FROM permits')).rows[0].n;
   if (!has) { console.log('Empty database detected, seeding demo data…'); await seed({ quiet: false }); }
   let borrowed = 0;

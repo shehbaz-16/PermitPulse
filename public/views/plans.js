@@ -1,15 +1,15 @@
 import { html, useState, useEffect, useApp, api, Icon, Modal, TRADES, tradeLabel, PRICING, fmtCents } from '/lib.js';
 
 const money = (c) => fmtCents(c).replace('.00', '');
-const included = `${PRICING.includedCities} cities included`;
+const included = `Any ${PRICING.includedCities} Ontario cities you choose`;
 
 const PLANS = [
   { key: 'starter', name: 'Starter Scout', price: 149, tag: 'Get in the game',
     blurb: 'Know about every relevant permit the day it is filed.',
-    feats: ['Daily Email, SMS & WhatsApp alerts', `${PRICING.includedTrades.starter} services of your choice (+${money(PRICING.extraTradeCents)}/mo per extra service)`, `${included} (Markham, Toronto, Vaughan)`, 'Pay-as-you-go postcards with your logo and QR code ($2.50 property, $1.35 neighbour)', 'QR contact page with your phone, website, Google reviews and socials', 'Printable door-knock sheets if you want to visit sites yourself', 'Saved leads, notes & CSV export'] },
+    feats: ['Daily Email, SMS & WhatsApp alerts', `${PRICING.includedTrades.starter} services of your choice (+${money(PRICING.extraTradeCents)}/mo per extra service)`, included, 'Pay-as-you-go postcards with your logo and QR code ($2.50 property, $1.35 neighbour)', 'QR contact page with your phone, website, Google reviews and socials', 'Printable door-knock sheets if you want to visit sites yourself', 'Saved leads, notes & CSV export'] },
   { key: 'pro', name: 'Exclusive Neighborhood Pro', price: 399, tag: 'Own your territory', featured: true,
     blurb: 'Lock your service in up to 3 neighbourhoods. Only 2 contractors per service per city.',
-    feats: [`Every service included (all ${TRADES.length})`, 'Exclusive lock on your service in up to 3 neighbourhoods', 'Capped at 2 contractors per service in each city', `${included} (Markham, Toronto, Vaughan)`, '50 branded neighbour postcards or letters included every month', 'QR scan tracking on every mailing', 'Everything in Starter Scout'] },
+    feats: [`Every service included (all ${TRADES.length})`, 'Exclusive lock on your service in up to 3 neighbourhoods', 'Capped at 2 contractors per service in each city', included, '50 branded neighbour postcards or letters included every month', 'QR scan tracking on every mailing', 'Everything in Starter Scout'] },
 ];
 
 function ReserveModal({ plan, slots, interval, onClose, onDone }) {
@@ -96,23 +96,42 @@ function RouteSheetNote() {
 }
 
 function CityPlan() {
-  const { meta, openAddon, switchCity } = useApp();
+  const { meta, openAddon, switchCity, toast, reloadMeta } = useApp();
+  const ca = meta.cityAccess;
   const live = meta.cities.filter((c) => c.status === 'active');
-  const addons = meta.cities.filter((c) => c.addon);
-  const example = (n) => 149 * 100 + Math.max(0, n - PRICING.includedCities) * PRICING.extraCityCents;
+  const [picked, setPicked] = useState(ca.included);
+  const [busy, setBusy] = useState(false);
+  const dirty = picked.join() !== ca.included.join();
+  const toggle = (s) => setPicked((p) => (p.includes(s) ? p.filter((x) => x !== s) : p.length < PRICING.includedCities ? [...p, s] : p));
+  const save = async () => {
+    setBusy(true);
+    try { await api.put('/api/contractor/cities', { cities: picked }); toast('Your included cities are updated'); reloadMeta(); }
+    catch (e) { toast(e.message, 'err'); }
+    setBusy(false);
+  };
+  const tiers = ['large', 'mid', 'small', 'monthly'];
   return html`<section class="card">
-    <div class="panel-title"><h3>Cities on your plan</h3><span class="pill pill-slate">Demo billing</span></div>
-    <p class="muted small">Every plan includes ${PRICING.includedCities} cities. Add more for <b>${money(PRICING.extraCityCents)}/month each</b>, or unlock every covered Ontario city for <b>${money(PRICING.unlimitedCitiesCents)}/month</b>.</p>
-    <div class="city-plan">
-      ${live.map((c) => html`<div class="city-plan-item included"><${Icon} name="check" size=${15} /><b>${c.name}</b>
-        ${c.city_slug === meta.city.slug ? html`<small>Viewing</small>` : html`<button class="btn btn-ghost btn-sm" onClick=${() => switchCity(c.city_slug)}>View</button>`}</div>`)}
-      ${addons.map((c) => html`<div class="city-plan-item"><${Icon} name="lock" size=${15} /><span>${c.name}</span>
-        <button class="btn btn-ghost btn-sm" onClick=${() => openAddon(c)}>Add · ${money(PRICING.extraCityCents)}/mo</button></div>`)}
+    <div class="panel-title"><h3>Your cities</h3><span class="pill pill-slate">${ca.trial ? 'Free trial: every city open' : `${picked.length} of ${PRICING.includedCities} included${ca.extras.length ? ` + ${ca.all ? 'every city' : `${ca.extras.length} extra`}` : ''}`}</span></div>
+    <p class="muted small">Every plan includes <b>any ${PRICING.includedCities} cities</b> you choose, and you can swap them anytime. Extra cities are priced by how much permit activity they have, or unlock every Ontario city for <b>${money(PRICING.unlimitedCitiesCents)}/month</b>.</p>
+    ${tiers.map((tier) => {
+      const list = live.filter((c) => c.tier === tier);
+      if (!list.length) return null;
+      return html`<div class="tier-block"><div class="tier-head"><b>${meta.cityTiers[tier].label}</b><span class="muted small">${meta.cityTiers[tier].hint} · extra city ${money(PRICING.cityTierCents[tier])}/mo</span></div>
+        <div class="trade-pick">${list.map((c) => {
+          const on = picked.includes(c.city_slug);
+          const extra = !ca.trial && ca.allowed.includes(c.city_slug) && !ca.included.includes(c.city_slug);
+          const full = !on && picked.length >= PRICING.includedCities;
+          return html`<div class=${`city-plan-item ${on || extra ? 'included' : ''}`}>
+            <label class="check-row"><input type="checkbox" checked=${on} disabled=${full} onChange=${() => toggle(c.city_slug)} /> ${c.name}</label>
+            ${extra ? html`<small>Extra</small>` : !on && !ca.trial && !ca.allowed.includes(c.city_slug) ? html`<button class="btn btn-ghost btn-sm" onClick=${() => openAddon(c)}>+ ${money(c.priceCents)}/mo</button>`
+              : c.city_slug === meta.city.slug ? html`<small>Viewing</small>` : html`<button class="btn btn-ghost btn-sm" onClick=${() => switchCity(c.city_slug)}>View</button>`}
+          </div>`;
+        })}</div></div>`;
+    })}
+    <div class="row-gap" style="margin-top:12px">
+      <button class="btn btn-navy btn-sm" disabled=${!dirty || busy || !picked.length} onClick=${save}>${busy ? 'Saving…' : 'Save my 3 cities'}</button>
+      ${!ca.trial && !ca.all ? html`<button class="btn btn-ghost btn-sm" onClick=${() => openAddon({ city_slug: '*', name: 'Every Ontario city' })}>Unlock every city · ${money(PRICING.unlimitedCitiesCents)}/mo</button>` : null}
     </div>
-    <div class="table-wrap" style="margin-top:14px"><table class="table"><thead><tr><th>Starter Scout with</th><th class="r">Monthly total (before HST)</th></tr></thead><tbody>
-      ${[3, 4, 5].map((n) => html`<tr><td>${n} cities${n === PRICING.includedCities ? ' (included)' : ` (${n - PRICING.includedCities} add-on${n - PRICING.includedCities === 1 ? '' : 's'})`}</td><td class="r"><b>${money(example(n))}</b></td></tr>`)}
-      <tr><td>Every covered Ontario city</td><td class="r"><b>${money(149 * 100 + PRICING.unlimitedCitiesCents)}</b></td></tr>
-    </tbody></table></div>
   </section>`;
 }
 

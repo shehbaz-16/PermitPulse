@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "PermitPulse Ontario - municipal permit lead-gen, direct-mail and local social outreach demo (Markham, Toronto and Vaughan live)",
+  "description": "PermitPulse Ontario - municipal permit leads and branded postcards for Ontario home-service contractors (18 cities live)",
   "scripts": {
     "seed": "node server/seed.js",
     "start": "node server/index.js",

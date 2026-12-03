@@ -76,28 +76,42 @@ export const ARCGIS_RECORDS = [
       scope: 'Site plan application: two-storey mixed-use building with ground-floor retail' }),
 ];
 
+// Live cities: every Ontario city BuildData covers with usable data. `tier` sets the add-on price (PRICING.cityTierCents);
+// `updates` is how often the city itself publishes (measured Dec 2026: most publish daily, a few in monthly batches).
+const viaBuildData = (name, licence) => ({
+  license: licence || `City of ${name} open data`,
+  attribution: `Contains ${licence || `City of ${name} open data`}, supplied via BuildData (builddata.ca). PermitPulse Ontario is an independent service and is not endorsed by, or affiliated with, the City of ${name}.`,
+});
+const live = (slug, name, tier, updates, order, licence) => ({ slug, name, status: 'active', tier, updates, order, ...viaBuildData(name, licence) });
+
 export const MUNICIPALITIES = [
-  { slug: 'markham', name: 'Markham', status: 'active', order: 0,
-    license: 'City of Markham Open Data Licence v1.0',
-    attribution: 'Contains information licensed under the City of Markham Open Data Licence v1.0. Where live building-permit data is shown it is supplied via BuildData (builddata.ca) from City of Markham public records. PermitPulse Ontario is an independent service and is not endorsed by, or affiliated with, the City of Markham.' },
-  { slug: 'toronto', name: 'Toronto', status: 'active', order: 1,
-    license: 'Open Government Licence – Toronto',
-    attribution: 'Contains information licensed under the Open Government Licence – Toronto, supplied via BuildData (builddata.ca). PermitPulse Ontario is an independent service and is not endorsed by, or affiliated with, the City of Toronto.' },
-  { slug: 'vaughan', name: 'Vaughan', status: 'active', order: 2,
-    license: 'City of Vaughan open data',
-    attribution: 'Contains City of Vaughan open data, supplied via BuildData (builddata.ca). PermitPulse Ontario is an independent service and is not endorsed by, or affiliated with, the City of Vaughan.' },
-  // Covered by BuildData but not part of the 3 included cities: unlocked as a paid city add-on.
-  { slug: 'mississauga', name: 'Mississauga', status: 'coming_soon', addon: true, order: 3 },
-  { slug: 'brampton', name: 'Brampton', status: 'coming_soon', addon: true, order: 4 },
-  { slug: 'oakville', name: 'Oakville', status: 'coming_soon', addon: true, order: 5 },
-  { slug: 'hamilton', name: 'Hamilton', status: 'coming_soon', addon: true, order: 6 },
-  { slug: 'barrie', name: 'Barrie', status: 'coming_soon', addon: true, order: 7 },
+  live('toronto', 'Toronto', 'large', 'daily', 0, 'information licensed under the Open Government Licence – Toronto'),
+  live('vaughan', 'Vaughan', 'large', 'daily', 1),
+  live('brampton', 'Brampton', 'large', 'daily', 2),
+  live('mississauga', 'Mississauga', 'large', 'daily', 3),
+  live('oakville', 'Oakville', 'large', 'daily', 4, 'Town of Oakville open data'),
+  live('ottawa', 'Ottawa', 'large', 'daily', 5),
+  live('kitchener', 'Kitchener', 'mid', 'daily', 6),
+  live('waterloo', 'Waterloo', 'mid', 'daily', 7),
+  live('cambridge', 'Cambridge', 'mid', 'daily', 8),
+  live('barrie', 'Barrie', 'mid', 'daily', 9),
+  live('kingston', 'Kingston', 'mid', 'daily', 10),
+  live('brantford', 'Brantford', 'mid', 'daily', 11),
+  live('st-catharines', 'St. Catharines', 'mid', 'daily', 12),
+  live('sudbury', 'Greater Sudbury', 'small', 'daily', 13),
+  live('thunder-bay', 'Thunder Bay', 'small', 'daily', 14),
+  live('markham', 'Markham', 'monthly', 'monthly', 15, 'information licensed under the City of Markham Open Data Licence v1.0'),
+  live('hamilton', 'Hamilton', 'monthly', 'monthly', 16),
+  live('windsor', 'Windsor', 'monthly', 'monthly', 17),
   // No data source yet: waitlist only.
-  { slug: 'richmond-hill', name: 'Richmond Hill', status: 'coming_soon', order: 8 },
-  { slug: 'whitchurch-stouffville', name: 'Stouffville', status: 'coming_soon', order: 9 },
-  { slug: 'aurora', name: 'Aurora', status: 'coming_soon', order: 10 },
+  { slug: 'richmond-hill', name: 'Richmond Hill', status: 'coming_soon', order: 30 },
+  { slug: 'whitchurch-stouffville', name: 'Stouffville', status: 'coming_soon', order: 31 },
+  { slug: 'aurora', name: 'Aurora', status: 'coming_soon', order: 32 },
 ];
-export const ADDON_CITY_SLUGS = new Set(MUNICIPALITIES.filter((m) => m.addon).map((m) => m.slug));
+export const LIVE_CITY_SLUGS = MUNICIPALITIES.filter((m) => m.status === 'active').map((m) => m.slug);
+export const DEFAULT_INCLUDED_CITIES = ['toronto', 'vaughan', 'brampton'];
+// BuildData's municipality slug where it differs from ours.
+export const BUILDDATA_SLUG = { 'st-catharines': 'st_catharines', 'thunder-bay': 'thunder_bay' };
 
 export const MARKHAM_NEIGHBOURHOODS = [
   { name: 'Unionville', adjacent: ['Berczy Village'] },

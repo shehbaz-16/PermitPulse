@@ -108,6 +108,11 @@ CREATE TABLE IF NOT EXISTS contractors (
 ALTER TABLE contractors ADD COLUMN IF NOT EXISTS facebook_page TEXT;
 ALTER TABLE contractors ADD COLUMN IF NOT EXISTS instagram_handle TEXT;
 ALTER TABLE contractors ADD COLUMN IF NOT EXISTS nextdoor_name TEXT;
+-- Cities: price tier for add-ons and how often the city publishes; contractors pick 3 included cities + paid extras.
+ALTER TABLE municipalities ADD COLUMN IF NOT EXISTS tier TEXT;
+ALTER TABLE municipalities ADD COLUMN IF NOT EXISTS updates TEXT;
+ALTER TABLE contractors ADD COLUMN IF NOT EXISTS cities JSONB NOT NULL DEFAULT '[]';
+ALTER TABLE contractors ADD COLUMN IF NOT EXISTS extra_cities JSONB NOT NULL DEFAULT '[]';   -- slugs, or ["*"] for every city
 -- Business profile: printed on every postcard and shown on the contractor's QR contact page.
 ALTER TABLE contractors ADD COLUMN IF NOT EXISTS slug TEXT;
 ALTER TABLE contractors ADD COLUMN IF NOT EXISTS website TEXT;

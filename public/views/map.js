@@ -1,7 +1,12 @@
 import { html, useEffect, useRef, useState, useApp, fmtMoney, LEAD_STATUSES, ValueInfo } from '/lib.js';
 
 const COLORS = { new: '#10B981', contacted: '#2563EB', quoted: '#F59E0B', won_archived: '#64748B' };
-const CITY_CENTERS = { markham: [43.8561, -79.337], toronto: [43.6532, -79.3832], vaughan: [43.8361, -79.4983] };
+const CITY_CENTERS = {
+  markham: [43.8561, -79.337], toronto: [43.6532, -79.3832], vaughan: [43.8361, -79.4983], brampton: [43.7315, -79.7624], mississauga: [43.589, -79.6441],
+  oakville: [43.4675, -79.6877], ottawa: [45.4215, -75.6972], kitchener: [43.4516, -80.4925], waterloo: [43.4643, -80.5204], cambridge: [43.3616, -80.3144],
+  barrie: [44.3894, -79.6903], kingston: [44.2312, -76.486], brantford: [43.1394, -80.2644], 'st-catharines': [43.1594, -79.2469], sudbury: [46.4917, -80.993],
+  'thunder-bay': [48.3809, -89.2477], hamilton: [43.2557, -79.8711], windsor: [42.3149, -83.0364],
+};
 const VALUE_GREEN = '#10B981', NO_VALUE = '#94A3B8';
 const MAIL_RING_M = 190; // approximate street reach of the property + 50 nearest neighbours (matches the studio)
 const sizeFor = (v) => (v >= 1e6 ? 13 : v >= 250000 ? 11 : v >= 50000 ? 9 : 7); // bigger dot = higher construction value

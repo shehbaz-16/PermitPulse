@@ -15,7 +15,7 @@ jobs:
         env:
           APP_URL: ${{ secrets.APP_URL }}
       - name: Sync all live cities
-        run: curl -fsS -X POST -u "team:$TEAM_PASSWORD" "$APP_URL/api/sync/all" --max-time 300
+        run: curl -fsS -X POST -u "team:$TEAM_PASSWORD" "$APP_URL/api/sync/all" --max-time 1500
         env:
           APP_URL: ${{ secrets.APP_URL }}
           TEAM_PASSWORD: ${{ secrets.TEAM_PASSWORD }}

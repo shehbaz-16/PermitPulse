@@ -95,11 +95,21 @@ await t('territory cap of 2 + waitlist', async () => {
   const st = (await j('GET', '/api/billing/status')).d; eq(st.plan, 'pro', 'demo mode activates plan');
   eq((await j('POST', '/api/waitlist', { city_slug: 'aurora', trade: 'tree', email: 'a@b.ca' })).s, 201, 'waitlist');
   eq((await j('POST', '/api/waitlist', { city_slug: 'vaughan', trade: 'tree', email: 'a@b.ca' })).s, 400, 'active city not waitlisted');
-  eq((await j('POST', '/api/cities/addon', { city_slug: 'mississauga', trade: 'tree', email: 'a@b.ca' })).s, 201, 'add-on city');
-  eq((await j('POST', '/api/cities/addon', { city_slug: 'aurora', email: 'a@b.ca' })).s, 404, 'non add-on city rejected');
-  const cities = (await j('GET', '/api/meta')).d.cities;
-  eq(cities.filter((c) => c.status === 'active').map((c) => c.city_slug).join(','), 'markham,toronto,vaughan', 'three live cities');
-  eq(cities.find((c) => c.city_slug === 'mississauga').addon, true, 'mississauga is an add-on');
+  const meta = (await j('GET', '/api/meta')).d;
+  const live = meta.cities.filter((c) => c.status === 'active');
+  eq(live.length >= 15, true, 'every daily-publishing Ontario city is live');
+  eq(['toronto', 'brampton', 'ottawa', 'markham'].every((s) => live.some((c) => c.city_slug === s)), true, 'key cities live');
+  eq(live.find((c) => c.city_slug === 'markham').updates, 'monthly', 'markham labelled monthly');
+  eq(live.find((c) => c.city_slug === 'brampton').priceCents, 5900, 'large-market price'); eq(live.find((c) => c.city_slug === 'kingston').priceCents, 3900, 'mid price');
+  // Pro (demo) is active here: 3 included cities, others locked until added.
+  const ca = meta.cityAccess; eq(ca.trial, false, 'plan active'); eq(ca.allowed.length, 3, '3 included'); eq(ca.allowed.includes('markham'), true, 'signup city included');
+  eq((await j('PUT', '/api/contractor/cities', { cities: ['toronto', 'vaughan', 'brampton', 'ottawa'] })).s, 402, '4th included city needs an add-on');
+  eq((await j('PUT', '/api/contractor/cities', { cities: ['markham', 'toronto', 'vaughan'] })).s, 200, 'pick 3');
+  const lockedFeed = (await j('GET', '/api/permits?city=ottawa')).d; eq(lockedFeed.lockedCity, true, 'ottawa locked'); eq(lockedFeed.total, 0, 'no ottawa permits');
+  const add = (await j('POST', '/api/cities/addon', { city_slug: 'ottawa' })).d; eq(add.demo, true, 'demo add-on'); eq(add.cityAccess.allowed.includes('ottawa'), true, 'ottawa unlocked');
+  eq((await j('POST', '/api/cities/addon', { city_slug: 'ottawa' })).s, 400, 'no double add');
+  eq((await j('POST', '/api/cities/addon', { city_slug: 'aurora' })).s, 404, 'waitlist city cannot be added');
+  eq((await j('GET', '/api/permits?city=toronto&cities=toronto,brampton')).d.items.every((p) => p.city_slug === 'toronto'), true, 'multi-city view respects plan');
 });
 await t('sync falls back to fixtures and updates status', async () => {
   const r = (await j('POST', '/api/sync', {})).d.results; eq(r.length, 4, 'sources'); eq(r.every((x) => x.mode === 'fixture'), true, 'mode');

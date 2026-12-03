@@ -24,6 +24,9 @@ const routeFromHash = () => {
   return ROUTES.some((r) => r.key === k) ? k : 'feed';
 };
 
+const money = (c) => fmtCents(c).replace('.00', '');
+const updatesTag = (c) => (c.updates === 'monthly' ? html`<span class="badge-monthly" title="This city publishes permits about once a month">Monthly</span>` : null);
+
 function CitySelector({ meta, onPickSoon, onPickCity, onPickAddon }) {
   const [open, setOpen] = useState(false);
   const ref = useRef();
@@ -32,22 +35,27 @@ function CitySelector({ meta, onPickSoon, onPickCity, onPickAddon }) {
     document.addEventListener('mousedown', h);
     return () => document.removeEventListener('mousedown', h);
   }, []);
+  const ca = meta.cityAccess;
   const active = meta.cities.find((c) => c.city_slug === meta.city.slug);
+  const live = meta.cities.filter((c) => c.status === 'active');
+  const mine = live.filter((c) => ca.allowed.includes(c.city_slug));
+  const locked = live.filter((c) => !ca.allowed.includes(c.city_slug));
+  const item = (c) => html`<button key=${c.city_slug} class=${`city-item ${c.city_slug === meta.city.slug ? 'selected' : ''}`} role="option" aria-selected=${c.city_slug === meta.city.slug} onClick=${() => { setOpen(false); onPickCity(c.city_slug); }}>
+      <span class="dot-live"></span><span>${c.name}</span>${updatesTag(c)}${ca.included.includes(c.city_slug) && !ca.trial ? html`<span class="badge-incl">Included</span>` : null}${c.city_slug === meta.city.slug ? html`<${Icon} name="check" size=${16} />` : null}</button>`;
   return html`<div class="city" ref=${ref}>
     <button class="city-btn" onClick=${() => setOpen(!open)} aria-haspopup="listbox" aria-expanded=${open}>
       <span class="dot-live"></span>
-      <span class="city-name">${active.name}, ${active.province} <em>(Live)</em></span>
+      <span class="city-name">${active.name}, ${active.province} <em>(${active.updates === 'monthly' ? 'Monthly' : 'Live'})</em></span>
       <${Icon} name="chevron" size=${16} />
     </button>
     ${open && html`<div class="city-menu" role="listbox">
-      <div class="city-group">Included in your plan · ${PRICING.includedCities} cities</div>
-      ${meta.cities.filter((c) => c.status === 'active').map((c) => html`<button key=${c.city_slug} class=${`city-item ${c.city_slug === meta.city.slug ? 'selected' : ''}`} role="option" aria-selected=${c.city_slug === meta.city.slug} onClick=${() => { setOpen(false); onPickCity(c.city_slug); }}>
-            <span class="dot-live"></span><span>${c.name}, ${c.province} <em>(Live)</em></span>${c.city_slug === meta.city.slug ? html`<${Icon} name="check" size=${16} />` : null}</button>`)}
-      <div class="city-group">Add a city · ${fmtCents(PRICING.extraCityCents).replace('.00', '')}/mo each</div>
-      ${meta.cities.filter((c) => c.addon).map((c) => html`<button key=${c.city_slug} class="city-item locked" role="option" onClick=${() => { setOpen(false); onPickAddon(c); }}>
-            <${Icon} name="lock" size=${15} /><span>${c.name}, ${c.province}</span><span class="badge-addon">Add-on</span></button>`)}
+      <div class="city-group">${ca.trial ? `Free trial: every city is open · plans include ${PRICING.includedCities}` : `Your cities · ${PRICING.includedCities} included${ca.extras.length ? ' + extras' : ''}`}</div>
+      ${mine.map(item)}
+      ${locked.length ? html`<div class="city-group">Add a city · priced by permit activity</div>
+        ${locked.map((c) => html`<button key=${c.city_slug} class="city-item locked" role="option" onClick=${() => { setOpen(false); onPickAddon(c); }}>
+          <${Icon} name="lock" size=${15} /><span>${c.name}</span>${updatesTag(c)}<span class="badge-addon">+${money(c.priceCents)}/mo</span></button>`)}` : null}
       <div class="city-group">Coming soon</div>
-      ${meta.cities.filter((c) => c.status !== 'active' && !c.addon).map((c) => html`<button key=${c.city_slug} class="city-item locked" role="option" onClick=${() => { setOpen(false); onPickSoon(c); }}>
+      ${meta.cities.filter((c) => c.status !== 'active').map((c) => html`<button key=${c.city_slug} class="city-item locked" role="option" onClick=${() => { setOpen(false); onPickSoon(c); }}>
             <${Icon} name="lock" size=${15} /><span>${c.name}, ${c.province}</span><span class="badge-soon">Join waitlist</span></button>`)}
     </div>`}
   </div>`;
@@ -84,39 +92,35 @@ function WaitlistModal({ city, meta, contractor, onClose, toast }) {
   <//>`;
 }
 
-export function AddonCityModal({ city, meta, contractor, onClose }) {
-  const [trade, setTrade] = useState(contractor.trade);
-  const [company, setCompany] = useState(contractor.company_name);
-  const [email, setEmail] = useState('');
+export function AddonCityModal({ city, meta, onClose, onAdded }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const [done, setDone] = useState(false);
-  const live = meta.cities.filter((c) => c.status === 'active').map((c) => c.name);
-  const price = fmtCents(PRICING.extraCityCents).replace('.00', '');
-  const unlimited = fmtCents(PRICING.unlimitedCitiesCents).replace('.00', '');
-  const submit = async (e) => {
-    e.preventDefault();
+  const ca = meta.cityAccess;
+  const tier = meta.cityTiers[city.tier] || {};
+  const all = city.city_slug === '*';
+  const price = money(all ? PRICING.unlimitedCitiesCents : city.priceCents);
+  const add = async () => {
     setBusy(true); setErr('');
-    try { await api.post('/api/cities/addon', { city_slug: city.city_slug, trade, company, email }); setDone(true); }
-    catch (x) { setErr(x.message); }
+    try {
+      const r = await api.post('/api/cities/addon', { city_slug: city.city_slug });
+      if (r.url) { window.location.href = r.url; return; }
+      setDone(true); onAdded?.();
+    } catch (x) { setErr(x.message); }
     setBusy(false);
   };
-  return html`<${Modal} title=${`Add ${city.name} to your plan`} onClose=${onClose}>
-    ${done ? html`<div class="center-stack">
-        <div class="big-check"><${Icon} name="check" size=${30} /></div>
-        <h3>${city.name} add-on requested</h3>
-        <p class="muted">We'll switch on ${city.name} permits for your account at ${price}/month. Demo mode: no payment was taken.</p>
-        <button class="btn btn-navy" onClick=${onClose}>Done</button></div>`
-      : html`<form onSubmit=${submit} class="form-stack">
-        <div class="addon-price"><b>${price}</b><span>/month per extra city, added to your plan</span></div>
-        <p class="muted small">Every plan includes ${PRICING.includedCities} cities: ${live.join(', ')}. Each city beyond that is ${price}/month, or unlock every covered Ontario city for ${unlimited}/month.</p>
-        <label>Your service<select value=${trade} onChange=${(e) => setTrade(e.target.value)}>${TRADES.map((t) => html`<option value=${t.key}>${t.label}</option>`)}</select></label>
-        <label>Company name<input value=${company} onInput=${(e) => setCompany(e.target.value)} maxlength="80" required /></label>
-        <label>Work email<input type="email" value=${email} onInput=${(e) => setEmail(e.target.value)} placeholder="you@company.ca" required /></label>
+  return html`<${Modal} title=${all ? 'Unlock every Ontario city' : `Add ${city.name}`} onClose=${onClose}>
+    ${done ? html`<div class="center-stack"><div class="big-check"><${Icon} name="check" size=${30} /></div><h3>${all ? 'Every city unlocked' : `${city.name} added`}</h3>
+        <p class="muted">Its permits now show in your feed and alerts. Demo mode: no payment was taken.</p><button class="btn btn-navy" onClick=${onClose}>Done</button></div>`
+      : ca.trial ? html`<div class="form-stack"><p class="muted">Every city is open during your free trial, so you can try ${all ? 'them all' : city.name} now. Plans include any ${PRICING.includedCities} cities; extra cities are ${money(PRICING.cityTierCents.small)} to ${money(PRICING.cityTierCents.large)}/month depending on permit activity.</p><button class="btn btn-navy" onClick=${onClose}>OK</button></div>`
+      : html`<div class="form-stack">
+        <div class="addon-price"><b>${price}</b><span>/month, added to your plan${all ? '' : ` · ${tier.label || ''}`}</span></div>
+        ${all ? html`<p class="muted small">Every live Ontario city, including new ones as we add them.</p>`
+          : html`<p class="muted small">${tier.hint || ''}. Your plan includes ${PRICING.includedCities} cities (${ca.included.map((s) => meta.cities.find((c) => c.city_slug === s)?.name || s).join(', ')}). You can swap included cities anytime in Plans & Cities, or unlock every city for ${money(PRICING.unlimitedCitiesCents)}/month.</p>`}
         ${err && html`<div class="form-error">${err}</div>`}
-        <button class="btn btn-amber" disabled=${busy}>${busy ? 'Requesting…' : `Add ${city.name} for ${price}/mo`}</button>
-        <p class="demo-note">Demo mode: no payment is collected.</p>
-      </form>`}
+        <button class="btn btn-amber" disabled=${busy} onClick=${add}>${busy ? 'Working…' : meta.billing.enabled ? `Continue to payment · ${price}/mo + HST` : `Add ${all ? 'every city' : city.name} for ${price}/mo`}</button>
+        <p class="demo-note">${meta.billing.enabled ? 'Secure monthly billing by Stripe. Cancel anytime.' : 'Demo mode: no payment is collected.'}</p>
+      </div>`}
   <//>`;
 }
 
@@ -248,7 +252,7 @@ function App() {
       ${studio && html`<${Studio} permit=${studio} onClose=${() => setStudio(null)} />`}
       ${details && html`<${DetailsDrawer} permit=${details} onClose=${() => setDetails(null)} />`}
       ${waitlist && html`<${WaitlistModal} city=${waitlist} meta=${meta} contractor=${meta.contractor} toast=${toast} onClose=${() => setWaitlist(null)} />`}
-      ${addonCity && html`<${AddonCityModal} city=${addonCity} meta=${meta} contractor=${meta.contractor} onClose=${() => setAddonCity(null)} />`}
+      ${addonCity && html`<${AddonCityModal} city=${addonCity} meta=${meta} onClose=${() => setAddonCity(null)} onAdded=${() => ctx.reloadMeta()} />`}
       ${addonTrade && html`<${TradeAddonModal} trade=${addonTrade} meta=${meta} onClose=${() => setAddonTrade(null)} onAdded=${() => ctx.reloadMeta()} />`}
       <div class="toasts" aria-live="polite">${toasts.map((t) => html`<div key=${t.id} class=${`toast toast-${t.kind}`}>${t.msg}</div>`)}</div>
     </div>

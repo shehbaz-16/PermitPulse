@@ -1,6 +1,6 @@
 # PermitPulse Ontario
 
-Municipal permit leads for Ontario home-service contractors. **Markham, Toronto and Vaughan are live** (real permits via BuildData) and included in every plan. **Mississauga, Brampton, Oakville, Hamilton and Barrie** are BuildData-covered add-on cities ($49/month each, or $199/month for every covered city; see `PRICING` in `server/lib/mapping.js`). Richmond Hill, Stouffville and Aurora have no data source yet and stay on the waitlist.
+Municipal permit leads for Ontario home-service contractors. **18 Ontario cities are live** (real permits via BuildData, plus Toronto open data for pre-issuance permits). Every plan includes **any 3 cities** the contractor picks; extra cities are priced by permit activity: large markets $59/month (Toronto, Vaughan, Brampton, Mississauga, Oakville, Ottawa), mid-size $39 (Kitchener, Waterloo, Cambridge, Barrie, Kingston, Brantford, St. Catharines), smaller $19 (Greater Sudbury, Thunder Bay), monthly-updating $19 (Markham, Hamilton, Windsor), or $199/month for every city. See `PRICING` and `CITY_TIERS` in `server/lib/mapping.js` and `MUNICIPALITIES` in `server/adapters/fixtures.js`. The free trial opens every city. Richmond Hill, Stouffville and Aurora have no data source yet and stay on the waitlist.
 
 To make an add-on city live: set its `status` to `active` in `MUNICIPALITIES` (`server/adapters/fixtures.js`), register `makeBuilddataAdapter('<builddata-slug>', '<Name>')` in `server/adapters/index.js`, then run `npm run seed` with the dev server stopped.
 
@@ -73,7 +73,7 @@ The free Render plan sleeps after ~15 idle minutes, so the first visit after tha
 ## Pricing model (all values in `PRICING`, `server/lib/mapping.js`)
 
 - Plans: Starter Scout $149/mo (3 trades, +$29/mo per extra trade), Exclusive Neighborhood Pro $399/mo (every trade). Annual billing = 2 months free ($1,490 / $3,990 per year). Every plan starts with a 30-day free trial (card collected by Stripe, charged after the trial). Stripe Checkout accepts promotion codes, so a founding-member coupon can be created in the Stripe dashboard without code changes.
-- Cities: 3 included, $49/mo per extra city, $199/mo for every covered city.
+- Cities: any 3 included; extra cities $59 / $39 / $19 per month by tier (large / mid-size / smaller or monthly-updating); $199/mo for every city.
 - Mail: $2.50 per permit home, $1.35 per neighbour. QR contact page and scan tracking included.
 - Site visits are the contractor's choice and are not a paid service: a free printable door-knock sheet (`GET /api/route-sheet`, "Door-knock sheet" in the feed) groups the selected permits by street. It warns HVAC contractors off door knocking and flags plumbing/solar/drywall, because Ontario's Consumer Protection Act (O. Reg. 17/05 s. 35.1) bans unsolicited door-to-door selling of furnaces, air conditioners, air cleaners, water heaters, water treatment and duct cleaning.
 

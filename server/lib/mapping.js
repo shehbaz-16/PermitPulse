@@ -409,8 +409,9 @@ export const PRICING = {
   hstRate: 0.13,
   includedTrades: { starter: 3 }, // plans not listed here (Pro, or no plan yet) see every trade
   extraTradeCents: 2900,
-  includedCities: 3,
-  extraCityCents: 4900,
+  includedCities: 3, // any 3 live cities the contractor picks
+  // Extra cities are priced by how much permit activity they have, and how fresh it is.
+  cityTierCents: { large: 5900, mid: 3900, small: 1900, monthly: 1900 },
   unlimitedCitiesCents: 19900,
 };
 
@@ -419,6 +420,14 @@ export const PRICING = {
 // Used by the self-serve door-knock route sheet to warn contractors.
 export const DOORKNOCK_BLOCKED_TRADES = ['hvac'];
 export const DOORKNOCK_CAUTION_TRADES = { plumbing: 'water heaters or water treatment', solar: 'heat pumps', drywall: 'duct cleaning' };
+
+export const CITY_TIERS = {
+  large: { label: 'Large market', hint: 'High permit volume, updated daily' },
+  mid: { label: 'Mid-size city', hint: 'Steady permits, updated daily' },
+  small: { label: 'Smaller city', hint: 'Fewer permits, updated daily' },
+  monthly: { label: 'Monthly updates', hint: 'The city publishes permits about once a month' },
+};
+export const cityPriceCents = (tier) => PRICING.cityTierCents[tier] ?? PRICING.cityTierCents.mid;
 
 /** What PermitPulse invoices for a mail campaign, plus HST. */
 export function priceCampaign({ includeProperty, neighbourHomes }) {
