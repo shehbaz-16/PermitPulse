@@ -5,6 +5,7 @@ process.env.STRIPE_SECRET_KEY = ''; // never call the real Stripe account in tes
 process.env.RESEND_API_KEY = ''; // never send real email from tests; the email test uses a mock
 process.env.STRIPE_WEBHOOK_SECRET = '';
 process.env.TORONTO_OPEN_DATA = 'off'; // no live Toronto Open Data calls; the adapter is tested with a mock
+process.env.DEMO_CITIES = 'markham,toronto,vaughan'; // the fixture permits are in Markham
 process.env.GEO_LOOKUPS = 'off'; // no geocoder calls; the local road extract is still used
 const { start } = await import('./index.js');
 const server = await start(0);
@@ -89,6 +90,12 @@ await t('alerts: validation, save, preview, log', async () => {
   eq((await j('GET', '/api/alerts/log')).d.items.length, 2, 'log');
 });
 await t('territory cap of 2 + waitlist', async () => {
+  // Demo mode (no plan yet): only the demo cities open, no swapping or add-ons until a plan is chosen.
+  const demo = (await j('GET', '/api/meta')).d.cityAccess;
+  eq(demo.demo, true, 'demo mode'); eq(demo.allowed.join(), 'markham,toronto,vaughan', 'demo cities');
+  eq((await j('GET', '/api/permits?city=ottawa')).d.lockedCity, true, 'ottawa locked in demo');
+  eq((await j('PUT', '/api/contractor/cities', { cities: ['ottawa'] })).s, 402, 'no swapping in demo');
+  eq((await j('POST', '/api/cities/addon', { city_slug: 'ottawa' })).s, 400, 'no add-ons in demo');
   const b = { plan: 'pro', trade: 'tree', neighbourhoods: ['Cornell'], email: 'a@b.ca' };
   eq((await j('POST', '/api/territory/reserve', b)).d.outcome, 'pro_territory_reserved', '1st'); await j('POST', '/api/territory/reserve', b);
   eq((await j('POST', '/api/territory/reserve', b)).d.outcome, 'pro_waitlisted_trade_full', '3rd');
@@ -102,7 +109,7 @@ await t('territory cap of 2 + waitlist', async () => {
   eq(live.find((c) => c.city_slug === 'markham').updates, 'monthly', 'markham labelled monthly');
   eq(live.find((c) => c.city_slug === 'brampton').priceCents, 5900, 'large-market price'); eq(live.find((c) => c.city_slug === 'kingston').priceCents, 3900, 'mid price');
   // Pro (demo) is active here: 3 included cities, others locked until added.
-  const ca = meta.cityAccess; eq(ca.trial, false, 'plan active'); eq(ca.allowed.length, 3, '3 included'); eq(ca.allowed.includes('markham'), true, 'signup city included');
+  const ca = meta.cityAccess; eq(ca.demo, false, 'plan active'); eq(ca.allowed.length, 3, '3 included'); eq(ca.allowed.includes('markham'), true, 'signup city included');
   eq((await j('PUT', '/api/contractor/cities', { cities: ['toronto', 'vaughan', 'brampton', 'ottawa'] })).s, 402, '4th included city needs an add-on');
   eq((await j('PUT', '/api/contractor/cities', { cities: ['markham', 'toronto', 'vaughan'] })).s, 200, 'pick 3');
   const lockedFeed = (await j('GET', '/api/permits?city=ottawa')).d; eq(lockedFeed.lockedCity, true, 'ottawa locked'); eq(lockedFeed.total, 0, 'no ottawa permits');

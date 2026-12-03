@@ -111,7 +111,8 @@ function CityPlan() {
   };
   const tiers = ['large', 'mid', 'small', 'monthly'];
   return html`<section class="card">
-    <div class="panel-title"><h3>Your cities</h3><span class="pill pill-slate">${ca.trial ? 'Free trial: every city open' : `${picked.length} of ${PRICING.includedCities} included${ca.extras.length ? ` + ${ca.all ? 'every city' : `${ca.extras.length} extra`}` : ''}`}</span></div>
+    <div class="panel-title"><h3>Your cities</h3><span class="pill pill-slate">${ca.demo ? `Demo: ${ca.allowed.length} cities open` : `${picked.length} of ${PRICING.includedCities} included${ca.extras.length ? ` + ${ca.all ? 'every city' : `${ca.extras.length} extra`}` : ''}`}</span></div>
+    ${ca.demo ? html`<div class="soon-banner"><${Icon} name="lock" size=${18} /><div><b>The demo shows ${ca.allowed.map((s) => live.find((c) => c.city_slug === s)?.name || s).join(', ')}.</b> Choose a plan above to start your 30-day free trial and pick any ${PRICING.includedCities} cities.</div></div>` : null}
     <p class="muted small">Every plan includes <b>any ${PRICING.includedCities} cities</b> you choose, and you can swap them anytime. Extra cities are priced by how much permit activity they have, or unlock every Ontario city for <b>${money(PRICING.unlimitedCitiesCents)}/month</b>.</p>
     ${tiers.map((tier) => {
       const list = live.filter((c) => c.tier === tier);
@@ -119,19 +120,22 @@ function CityPlan() {
       return html`<div class="tier-block"><div class="tier-head"><b>${meta.cityTiers[tier].label}</b><span class="muted small">${meta.cityTiers[tier].hint} · extra city ${money(PRICING.cityTierCents[tier])}/mo</span></div>
         <div class="trade-pick">${list.map((c) => {
           const on = picked.includes(c.city_slug);
-          const extra = !ca.trial && ca.allowed.includes(c.city_slug) && !ca.included.includes(c.city_slug);
+          const extra = !ca.demo && ca.allowed.includes(c.city_slug) && !ca.included.includes(c.city_slug);
           const full = !on && picked.length >= PRICING.includedCities;
+          const locked = !on && !ca.allowed.includes(c.city_slug);
           return html`<div class=${`city-plan-item ${on || extra ? 'included' : ''}`}>
-            <label class="check-row"><input type="checkbox" checked=${on} disabled=${full} onChange=${() => toggle(c.city_slug)} /> ${c.name}</label>
-            ${extra ? html`<small>Extra</small>` : !on && !ca.trial && !ca.allowed.includes(c.city_slug) ? html`<button class="btn btn-ghost btn-sm" onClick=${() => openAddon(c)}>+ ${money(c.priceCents)}/mo</button>`
+            ${ca.demo ? html`<span class="check-row">${locked ? html`<${Icon} name="lock" size=${14} />` : html`<${Icon} name="check" size=${14} />`} ${c.name}</span>`
+              : html`<label class="check-row"><input type="checkbox" checked=${on} disabled=${full} onChange=${() => toggle(c.city_slug)} /> ${c.name}</label>`}
+            ${extra ? html`<small>Extra</small>` : locked && ca.demo ? html`<button class="btn btn-ghost btn-sm" onClick=${() => openAddon(c)}>Unlock</button>`
+              : locked ? html`<button class="btn btn-ghost btn-sm" onClick=${() => openAddon(c)}>+ ${money(c.priceCents)}/mo</button>`
               : c.city_slug === meta.city.slug ? html`<small>Viewing</small>` : html`<button class="btn btn-ghost btn-sm" onClick=${() => switchCity(c.city_slug)}>View</button>`}
           </div>`;
         })}</div></div>`;
     })}
-    <div class="row-gap" style="margin-top:12px">
+    ${ca.demo ? null : html`<div class="row-gap" style="margin-top:12px">
       <button class="btn btn-navy btn-sm" disabled=${!dirty || busy || !picked.length} onClick=${save}>${busy ? 'Saving…' : 'Save my 3 cities'}</button>
-      ${!ca.trial && !ca.all ? html`<button class="btn btn-ghost btn-sm" onClick=${() => openAddon({ city_slug: '*', name: 'Every Ontario city' })}>Unlock every city · ${money(PRICING.unlimitedCitiesCents)}/mo</button>` : null}
-    </div>
+      ${!ca.all ? html`<button class="btn btn-ghost btn-sm" onClick=${() => openAddon({ city_slug: '*', name: 'Every Ontario city' })}>Unlock every city · ${money(PRICING.unlimitedCitiesCents)}/mo</button>` : null}
+    </div>`}
   </section>`;
 }
 

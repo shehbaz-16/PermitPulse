@@ -13,7 +13,7 @@ import { TRADES, CODES, LEAD_STATUSES, whyLead, priceCampaign, PRICING, tradeLab
   DOORKNOCK_BLOCKED_TRADES, DOORKNOCK_CAUTION_TRADES, SECOND_UNIT_PATTERN, MARKETING_SERVICES, ODDS, hireOdds, PRE_ISSUE_STATUSES, PERMIT_STATUSES } from './lib/mapping.js';
 import { notifyTeam, sendEmail, alertEmailHtml, emailConfigured } from './lib/notify.js';
 import { billingEnabled, billingMode, createCheckoutSession, getCheckoutSession, verifyWebhookSignature } from './lib/stripe.js';
-import { LIVE_CITY_SLUGS, DEFAULT_INCLUDED_CITIES } from './adapters/fixtures.js';
+import { LIVE_CITY_SLUGS, DEFAULT_INCLUDED_CITIES, demoCities } from './adapters/fixtures.js';
 import { syncMunicipalities } from './seed.js';
 import { adaptersFor } from './adapters/index.js';
 
@@ -116,16 +116,19 @@ async function showDemo() {
 }
 
 /** Which trades a contractor may see. Starter: chosen trades up to the plan limit + paid add-ons. Pro / no plan: all. */
-/** Cities a contractor can open: any 3 included picks + paid extras (["*"] = every city). Free trial / no plan = every city. */
+/** Cities a contractor can open: any 3 included picks + paid extras (["*"] = every city). Demo (no plan yet) = a fixed handful. */
 function cityAccess(c) {
   const valid = (s) => LIVE_CITY_SLUGS.includes(s);
+  if (c.plan_status !== 'active') {
+    const demo = demoCities();
+    return { demo: true, all: false, included: demo, extras: [], allowed: demo, limit: PRICING.includedCities };
+  }
   const picked = [...new Set((Array.isArray(c.cities) ? c.cities : []).filter(valid))].slice(0, PRICING.includedCities);
   const included = picked.length ? picked : DEFAULT_INCLUDED_CITIES;
   const extras = (Array.isArray(c.extra_cities) ? c.extra_cities : []).filter((s) => s === '*' || valid(s));
   const unlimited = extras.includes('*');
-  if (c.plan_status !== 'active') return { trial: true, all: true, included, extras, allowed: LIVE_CITY_SLUGS, limit: PRICING.includedCities };
   const allowed = unlimited ? LIVE_CITY_SLUGS : [...new Set([...included, ...extras])];
-  return { trial: false, all: unlimited, included, extras, allowed, limit: PRICING.includedCities };
+  return { demo: false, all: unlimited, included, extras, allowed, limit: PRICING.includedCities };
 }
 
 function tradeAccess(c) {
@@ -880,6 +883,7 @@ app.post('/api/waitlist', wrap(async (req, res) => {
 app.put('/api/contractor/cities', wrap(async (req, res) => {
   const db = await getDb();
   const c = await contractor();
+  if (cityAccess(c).demo) return bad(res, `Choose a plan to pick your own ${PRICING.includedCities} cities.`, 402);
   const cities = [...new Set((Array.isArray(req.body?.cities) ? req.body.cities : []).map(String))].filter((s) => LIVE_CITY_SLUGS.includes(s));
   if (!cities.length) return bad(res, 'Pick at least one city');
   if (cities.length > PRICING.includedCities) return bad(res, `Your plan includes ${PRICING.includedCities} cities. Add more as paid extras.`, 402);
@@ -895,7 +899,7 @@ app.post('/api/cities/addon', wrap(async (req, res) => {
   const city = all ? null : (await db.query(`SELECT * FROM municipalities WHERE city_slug=$1 AND status='active'`, [b.city_slug])).rows[0];
   if (!all && !city) return bad(res, 'This city is not available', 404);
   const access = cityAccess(c);
-  if (access.trial) return bad(res, 'Every city is open during your free trial. Pick a plan first, then add extra cities.');
+  if (access.demo) return bad(res, `The demo includes ${access.allowed.length} cities. Choose a plan first, then add extra cities.`);
   if (access.all) return bad(res, 'Your plan already includes every city');
   if (!all && access.allowed.includes(city.city_slug)) return bad(res, 'This city is already on your plan');
   const amount = all ? PRICING.unlimitedCitiesCents : cityPriceCents(city.tier);

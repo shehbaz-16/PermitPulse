@@ -41,7 +41,7 @@ function CitySelector({ meta, onPickSoon, onPickCity, onPickAddon }) {
   const mine = live.filter((c) => ca.allowed.includes(c.city_slug));
   const locked = live.filter((c) => !ca.allowed.includes(c.city_slug));
   const item = (c) => html`<button key=${c.city_slug} class=${`city-item ${c.city_slug === meta.city.slug ? 'selected' : ''}`} role="option" aria-selected=${c.city_slug === meta.city.slug} onClick=${() => { setOpen(false); onPickCity(c.city_slug); }}>
-      <span class="dot-live"></span><span>${c.name}</span>${updatesTag(c)}${ca.included.includes(c.city_slug) && !ca.trial ? html`<span class="badge-incl">Included</span>` : null}${c.city_slug === meta.city.slug ? html`<${Icon} name="check" size=${16} />` : null}</button>`;
+      <span class="dot-live"></span><span>${c.name}</span>${updatesTag(c)}${ca.included.includes(c.city_slug) && !ca.demo ? html`<span class="badge-incl">Included</span>` : null}${c.city_slug === meta.city.slug ? html`<${Icon} name="check" size=${16} />` : null}</button>`;
   return html`<div class="city" ref=${ref}>
     <button class="city-btn" onClick=${() => setOpen(!open)} aria-haspopup="listbox" aria-expanded=${open}>
       <span class="dot-live"></span>
@@ -49,11 +49,11 @@ function CitySelector({ meta, onPickSoon, onPickCity, onPickAddon }) {
       <${Icon} name="chevron" size=${16} />
     </button>
     ${open && html`<div class="city-menu" role="listbox">
-      <div class="city-group">${ca.trial ? `Free trial: every city is open · plans include ${PRICING.includedCities}` : `Your cities · ${PRICING.includedCities} included${ca.extras.length ? ' + extras' : ''}`}</div>
+      <div class="city-group">${ca.demo ? `Demo · ${ca.allowed.length} cities open` : `Your cities · ${PRICING.includedCities} included${ca.extras.length ? ' + extras' : ''}`}</div>
       ${mine.map(item)}
-      ${locked.length ? html`<div class="city-group">Add a city · priced by permit activity</div>
+      ${locked.length ? html`<div class="city-group">${ca.demo ? `Locked in the demo · any ${PRICING.includedCities} open on a plan` : 'Add a city · priced by permit activity'}</div>
         ${locked.map((c) => html`<button key=${c.city_slug} class="city-item locked" role="option" onClick=${() => { setOpen(false); onPickAddon(c); }}>
-          <${Icon} name="lock" size=${15} /><span>${c.name}</span>${updatesTag(c)}<span class="badge-addon">+${money(c.priceCents)}/mo</span></button>`)}` : null}
+          <${Icon} name="lock" size=${15} /><span>${c.name}</span>${updatesTag(c)}${ca.demo ? html`<span class="badge-lock">Unlock</span>` : html`<span class="badge-addon">+${money(c.priceCents)}/mo</span>`}</button>`)}` : null}
       <div class="city-group">Coming soon</div>
       ${meta.cities.filter((c) => c.status !== 'active').map((c) => html`<button key=${c.city_slug} class="city-item locked" role="option" onClick=${() => { setOpen(false); onPickSoon(c); }}>
             <${Icon} name="lock" size=${15} /><span>${c.name}, ${c.province}</span><span class="badge-soon">Join waitlist</span></button>`)}
@@ -92,6 +92,8 @@ function WaitlistModal({ city, meta, contractor, onClose, toast }) {
   <//>`;
 }
 
+const listJoin = (a) => (a.length > 1 ? `${a.slice(0, -1).join(', ')} and ${a[a.length - 1]}` : a[0] || '');
+
 export function AddonCityModal({ city, meta, onClose, onAdded }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
@@ -112,7 +114,11 @@ export function AddonCityModal({ city, meta, onClose, onAdded }) {
   return html`<${Modal} title=${all ? 'Unlock every Ontario city' : `Add ${city.name}`} onClose=${onClose}>
     ${done ? html`<div class="center-stack"><div class="big-check"><${Icon} name="check" size=${30} /></div><h3>${all ? 'Every city unlocked' : `${city.name} added`}</h3>
         <p class="muted">Its permits now show in your feed and alerts. Demo mode: no payment was taken.</p><button class="btn btn-navy" onClick=${onClose}>Done</button></div>`
-      : ca.trial ? html`<div class="form-stack"><p class="muted">Every city is open during your free trial, so you can try ${all ? 'them all' : city.name} now. Plans include any ${PRICING.includedCities} cities; extra cities are ${money(PRICING.cityTierCents.small)} to ${money(PRICING.cityTierCents.large)}/month depending on permit activity.</p><button class="btn btn-navy" onClick=${onClose}>OK</button></div>`
+      : ca.demo ? html`<div class="form-stack">
+        <div class="soon-banner"><${Icon} name="lock" size=${18} /><div><b>${all ? 'Most cities are' : `${city.name} is`} locked in the demo.</b> The demo shows ${listJoin(ca.allowed.map((s) => meta.cities.find((c) => c.city_slug === s)?.name || s))}.</div></div>
+        <p class="muted small">Start your 30-day free trial on any plan to pick <b>any ${PRICING.includedCities} cities</b>${all ? '' : `, including ${city.name}`}. Extra cities are ${money(PRICING.cityTierCents.small)} to ${money(PRICING.cityTierCents.large)}/month depending on permit activity, or ${money(PRICING.unlimitedCitiesCents)}/month for every city.</p>
+        <button class="btn btn-amber" onClick=${() => { onClose(); location.hash = '#/plans'; }}>See plans · 30 days free</button>
+      </div>`
       : html`<div class="form-stack">
         <div class="addon-price"><b>${price}</b><span>/month, added to your plan${all ? '' : ` · ${tier.label || ''}`}</span></div>
         ${all ? html`<p class="muted small">Every live Ontario city, including new ones as we add them.</p>`
@@ -199,9 +205,10 @@ function App() {
   useEffect(() => {
     setCity(citySlug);
     api.get('/api/meta').then((m) => {
-      if (m.city.status !== 'active' && citySlug !== 'markham') { setCitySlug('markham'); return; }
+      const open = m.cityAccess.allowed;
+      if ((m.city.status !== 'active' || !open.includes(m.city.slug)) && open.length && open[0] !== citySlug) { setCitySlug(open[0]); return; }
       setMeta(m);
-    }).catch((e) => (citySlug !== 'markham' ? setCitySlug('markham') : setError(e.message)));
+    }).catch((e) => (citySlug !== 'toronto' ? setCitySlug('toronto') : setError(e.message)));
   }, [citySlug]);
 
   useEffect(() => {

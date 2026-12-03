@@ -110,6 +110,11 @@ export const MUNICIPALITIES = [
 ];
 export const LIVE_CITY_SLUGS = MUNICIPALITIES.filter((m) => m.status === 'active').map((m) => m.slug);
 export const DEFAULT_INCLUDED_CITIES = ['toronto', 'vaughan', 'brampton'];
+/** Cities open in demo mode (no plan chosen yet). Override with DEMO_CITIES=toronto,vaughan,markham. */
+export const demoCities = () => {
+  const picked = String(process.env.DEMO_CITIES || '').split(',').map((s) => s.trim()).filter((s) => LIVE_CITY_SLUGS.includes(s));
+  return picked.length ? [...new Set(picked)] : DEFAULT_INCLUDED_CITIES;
+};
 // BuildData's municipality slug where it differs from ours.
 export const BUILDDATA_SLUG = { 'st-catharines': 'st_catharines', 'thunder-bay': 'thunder_bay' };
 
