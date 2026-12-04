@@ -54,31 +54,26 @@ export function PermitCard({ p, selected, onSelect, onChange, tradeKey }) {
     catch (e) { toast(e.message, 'err'); }
   };
   return html`<article class=${`lead-card ${selected ? 'selected' : ''}`}>
-    <div class="lead-top">
-      <label class="check"><input type="checkbox" checked=${selected} onChange=${(e) => onSelect(p.id, e.target.checked)} aria-label=${`Select ${p.permit_number}`} /></label>
-      <span class="permit-no">${p.permit_number}</span>
-      ${fresh ? html`<span class="pill pill-green"><${Icon} name="zap" size=${12} /> High-Intent / New Lead</span>` : null}
-      <span class="grow"></span>
+    <div class="lc-head">
+      <label class="check"><input type="checkbox" checked=${selected} onChange=${(e) => onSelect(p.id, e.target.checked)} aria-label=${`Select ${p.address}`} /></label>
+      <div class="lc-title">
+        <h3>${p.address}</h3>
+        <span class="lc-sub">${p.city_name || meta.city.name} · ${issuedOnly ? issuedLabel(p.issued_at) : filedLabel(p.filed_at)}${fresh ? html` · <b class="lc-new">New</b>` : null}</span>
+      </div>
       <button class=${`star ${p.bookmarked ? 'on' : ''}`} onClick=${() => patch({ bookmarked: !p.bookmarked })} aria-pressed=${p.bookmarked} aria-label=${p.bookmarked ? 'Remove from watchlist' : 'Save to watchlist'}><${Icon} name="star" size=${19} /></button>
     </div>
-    <div class="lead-tags">
-      <span class="tag tag-hood"><${Icon} name="pin" size=${12} /> ${p.neighbourhood || p.city_name || meta.city.name}</span>
-      <span class="tag">${p.permit_type}</span>
+    <div class="lc-meta">
+      <span class="lc-type">${p.permit_type}</span>
       <${StatusPill} status=${p.status} />
-      <span class=${`pill ${p.is_demo ? 'pill-slate' : 'pill-blue'}`} title=${p.is_demo ? 'Fictional sample record for demos' : 'Real public permit record'}>${p.is_demo ? 'Demo record' : 'Public record'}</span>
-      <span class="filed">${issuedOnly ? issuedLabel(p.issued_at) : filedLabel(p.filed_at)}</span>
+      ${p.est_value != null ? html`<b class="lc-value">${compactMoney(p.est_value)}</b>` : null}
     </div>
-    <div class="lead-addr"><div><h3>${p.address}</h3><span class="muted">${p.city_name || meta.city.name}, ON${p.postal_fsa ? ` · ${p.postal_fsa}` : ''}</span></div>
-      <div class="lead-value"><b>${p.est_value == null ? (p.is_demo ? 'Not disclosed' : 'Value not published') : fmtMoney(p.est_value)}</b><span>${valueCaption(p)} <${ValueInfo} /></span></div></div>
-    <p class="scope">${p.scope}</p>
-    ${(() => { const chips = [...(p.facts?.facts || []).map((x) => `${x.label}: ${x.value}`), ...(p.facts?.tags || [])].slice(0, 7); return chips.length ? html`<div class="fact-chips">${chips.map((c) => html`<span>${c}</span>`)}</div>` : null; })()}
-    <div class="why"><div class="why-h"><${Icon} name="target" size=${14} /> Why This Is a Lead For You</div><p>${why}</p>
-      ${p.odds && html`<p class=${`odds odds-${p.odds.key}`}><b>${p.odds.label}${p.odds.trade && !tradeKey ? ` · ${tradeLabel(p.odds.trade)}` : ''}</b><span>${p.odds.reason}</span></p>`}
-      <div class="why-trades">${p.trades.slice(0, 4).map((t) => html`<span class="chip">${tradeLabel(t)}</span>`)}</div></div>
-    <div class="lead-actions">
-      <button class="btn btn-amber" onClick=${() => openStudio(p)}><${Icon} name="send" size=${16} /> Send a Postcard</button>
-      <button class="btn btn-ghost" onClick=${() => openDetails(p)}><${Icon} name="pin" size=${16} /> View Radius & Details</button>
-      <${LeadStatusSelect} value=${p.lead_status} onChange=${(s) => patch({ status: s })} />
+    <p class="lc-scope">${p.scope}</p>
+    ${p.odds ? html`<div class=${`lc-odds odds-${p.odds.key}`}><span class="lc-dot"></span><b>${p.odds.label}</b></div>` : null}
+    ${why ? html`<p class="lc-why">${why}</p>` : null}
+    <div class="lc-actions">
+      <button class="btn btn-amber" onClick=${() => openStudio(p)}><${Icon} name="send" size=${15} /> Send Postcard</button>
+      <button class="btn btn-ghost" onClick=${() => openDetails(p)}>Details</button>
+      <${LeadStatusSelect} compact value=${p.lead_status} onChange=${(s) => patch({ status: s })} />
     </div>
   </article>`;
 }
@@ -277,7 +272,7 @@ export function DetailsDrawer({ permit, onClose }) {
     ['Postal area', p.postal_fsa || '—'], ['Neighbourhood', p.neighbourhood || '—'], ['Data source', p.source_key]];
   return html`<div class="drawer-wrap" onMouseDown=${(e) => e.target === e.currentTarget && onClose()}>
     <aside class="drawer" role="dialog" aria-label="Permit details">
-      <div class="drawer-head"><div><span class="permit-no">${p.permit_number}</span><h2>${p.address}</h2><span class="muted">${p.neighbourhood ? `${p.neighbourhood}, ` : ''}${p.city_name || meta.city.name} ON · ${p.est_value == null ? `Value not published (${valueCaption(p).toLowerCase()})` : `${fmtMoney(p.est_value)} · ${valueCaption(p).toLowerCase()}`} <${ValueInfo} /></span></div>
+      <div class="drawer-head"><div><span class="permit-no">${p.permit_number}</span> <span class=${`pill ${p.is_demo ? 'pill-slate' : 'pill-blue'}`}>${p.is_demo ? 'Demo record' : 'Public record'}</span><h2>${p.address}</h2><span class="muted">${p.neighbourhood ? `${p.neighbourhood}, ` : ''}${p.city_name || meta.city.name} ON · ${p.est_value == null ? `Value not published (${valueCaption(p).toLowerCase()})` : `${fmtMoney(p.est_value)} · ${valueCaption(p).toLowerCase()}`} <${ValueInfo} /></span></div>
         <button class="icon-btn" onClick=${onClose} aria-label="Close"><${Icon} name="x" /></button></div>
       <div class="drawer-body">
         <p class="scope big">${p.scope}</p>
@@ -291,6 +286,7 @@ export function DetailsDrawer({ permit, onClose }) {
         <${RadiusDiagram} homes=${50} street=${p.street_name} />
         <p class="muted small">Mail this property plus up to 50 nearest neighbours: <b>${fmtCents(mailCost)}</b> total (${fmtCents(PRICING.propertyCents)} + 50 × ${fmtCents(PRICING.neighbourCents)}). Homes nearest the permit see your mailer first.</p>
         <h4>Why this is a lead for you</h4>
+        ${p.odds ? html`<p class=${`odds odds-${p.odds.key}`}><b>${p.odds.label}${p.odds.trade ? ` · ${tradeLabel(p.odds.trade)}` : ''}</b><span>${p.odds.reason}</span></p>` : null}
         ${p.trades.map((t) => html`<div class="why why-sm"><div class="why-h">${tradeLabel(t)}</div><p>${whyLead(p.permit_code, t)}</p></div>`)}
         <h4>Your pipeline</h4>
         <div class="seg">${LEAD_STATUSES.map((s) => html`<button class=${p.lead_status === s.key ? 'on' : ''} onClick=${() => patch({ status: s.key })}>${s.label}</button>`)}</div>
